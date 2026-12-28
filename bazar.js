@@ -199,6 +199,8 @@ function shellOptionsFor(category) {
 // ---------------------------------------------------------------- utilidades
 const fmt = new Intl.NumberFormat("es-ES");
 const byName = new Intl.Collator("es", { numeric: true, sensitivity: "base" });
+// En este ordenador puede estar el .exe detrás (notificaciones y actualizaciones); publicada como web, no.
+const LOCAL_APP = ["localhost", "127.0.0.1"].includes(location.hostname);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function el(tag, attrs = {}, ...children) {
@@ -495,9 +497,9 @@ function contentName(it) {
   return mob ? local.mobs[mob]?.[0] || `#${mob}` : "";
 }
 
-// Lo que se ofrece en el filtro de cada categoría: [nombre, aclaración].
+// Lo que se ofrece en el filtro de cada categoría: [nombre, aclaración, icono si es un objeto].
 function knownContents(category, sub = 0) {
-  const items = (vnums, note) => vnums.map((v) => [local.items[v]?.[0], note]);
+  const items = (vnums, note) => vnums.map((v) => [local.items[v]?.[0], note, local.items[v]?.[1]]);
   const mobs = (kind, note) => Object.values(local.mobs).filter((m) => m[1] === kind).map(([n]) => [n, note]);
   if (category === 5) return items(Object.keys(local.sps), "");
   if (category === 6) return mobs(1, "");
@@ -506,6 +508,39 @@ function knownContents(category, sub = 0) {
   return [...(sub > 2 ? [] : mobs(2, "Perla")), ...(sub === 1 || sub === 2 ? [] : items(local.partnerSps, "Tarjeta"))];
 }
 
+// Categorías en las que se busca también dentro: cómo se llama lo que lo guarda y qué objetos son (el primero da el icono).
+const HOLDER_CATEGORIES = {
+  5: ["portatarjetas", [4240, 287]],
+  6: ["perlas de mascota", [285]],
+  7: ["perlas y portatarjetas de compañero", [286, 4801]],
+  12: ["perlas de montura", [4106]],
+};
+const MAX_SP_SUBS = 5; // con más especialistas distintas sale mejor descargarlas todas juntas
+const MIN_INSIDE = 3;  // letras para mirar dentro: con menos coincidiría casi todo
+const INSIDE_FRESH_MS = 5 * 60000;
+
+// Un nombre coincide si es ese mismo (exact) o si contiene todas las palabras.
+function nameMatches(name, text, exact) {
+  const own = norm(name);
+  const wanted = norm(text).trim();
+  return !!own && (exact ? own === wanted : wanted.split(/\s+/).every((w) => own.includes(w)));
+}
+
+// Tipos del bazar («Clase / tipo») que hay que descargar para encontrar algo que se llame así dentro de esa categoría.
+// chosen es el tipo elegido (0, todos). Vacío si no puede haber nada.
+function insideSubs(category, text, exact, chosen) {
+  const has = (sub) => knownContents(category, sub).filter(([n]) => n && nameMatches(n, text, exact)).map(([n]) => n);
+  let subs = [];
+  if (category === 5) {
+    subs = [...new Set(has(0).map(specialistSub))];
+    // Alguna no tiene tipo propio en el bazar, o son demasiadas.
+    if (subs.length > MAX_SP_SUBS || subs.some((s) => !SUBCATEGORIES[5].some(([v]) => v === s))) subs = [0];
+  } else if (category === 7) {
+    subs = [...(has(2).length ? [2] : []), ...(has(4).length ? [4, 5, 6] : [])]; // las tarjetas van repartidas por tipo de ataque
+  } else if (has(0).length) subs = [2]; // las perlas llenas
+  if (!chosen) return subs;
+  return subs.includes(chosen) || (subs[0] === 0 && chosen !== 1) ? [chosen] : [];
+}
 // Tipo del bazar («Clase / tipo») de cada tarjeta de especialista. Las antiguas no siguen el orden de las demás.
 const OLD_SP_SUB = { 900: 16, 901: 4, 902: 5, 903: 9, 904: 7, 905: 12, 906: 10, 907: 15, 908: 14, 909: 2, 910: 3, 911: 8, 912: 6, 913: 13, 914: 11 };
 function specialistSub(name) {
@@ -621,18 +656,27 @@ function itemNames() {
     if (entry) entry.vnums.push(Number(vnum));
     else names.set(n, { n, i, key: norm(n), vnums: [Number(vnum)] });
   }
+  // Lo que puede ir dentro de una perla o un portatarjetas. Si no es también un objeto a la venta, se queda sin números (vnums).
+  for (const [category, [, [holder]]] of Object.entries(HOLDER_CATEGORIES)) {
+    for (const [n, , icon] of knownContents(Number(category))) {
+      if (!n) continue;
+      if (!names.has(n)) names.set(n, { n, i: icon ?? local.items[holder]?.[1] ?? 0, key: norm(n), vnums: [] });
+      (names.get(n).inside ||= new Set()).add(Number(category));
+    }
+  }
   if (local.ready) nameIndex = names;
   return names;
 }
 
+// Lo que solo existe dentro de otro objeto se sugiere en su categoría, que es donde se busca.
 // Los que contienen todas las palabras; delante, los que empiezan igual y después los que tienen una palabra que empieza así.
-function suggestNames(text) {
+function suggestNames(text, category = 0) {
   const query = norm(text).trim();
   if (query.length < MIN_SUGGEST) return [];
   const words = query.split(/\s+/);
   const rank = (key) => (key.startsWith(query) ? 0 : ` ${key}`.includes(` ${query}`) ? 1 : 2);
   return [...itemNames().values()]
-    .filter(({ key }) => words.every((w) => key.includes(w)))
+    .filter(({ key, vnums, inside }) => (vnums.length || inside?.has(category)) && words.every((w) => key.includes(w)))
     .map((e) => [rank(e.key), e])
     .sort(([a, x], [b, y]) => a - b || byName.compare(x.n, y.n))
     .slice(0, MAX_SUGGEST)
@@ -659,8 +703,8 @@ function looseVnums(text) {
   const query = norm(text).trim();
   const words = query.split(/\s+/);
   if (words.length < 2) return null;
-  const found = [...itemNames().values()].filter(({ key }) => words.every((w) => key.includes(w)));
-  if (found.every(({ key }) => key.includes(query))) return null;
+  const found = [...itemNames().values()].filter(({ key, vnums }) => vnums.length && words.every((w) => key.includes(w)));
+  if (!found.length || found.every(({ key }) => key.includes(query))) return null;
   const vnums = found.flatMap((e) => e.vnums);
   return vnums.length <= MAX_VNUMS ? vnums : null;
 }
@@ -686,12 +730,8 @@ function matchesSp(item, { category, sp }) {
   if (!SP_KIND[category]?.includes(d.kind)) return false;
   const inside = containedVnum(item) || containedMob(item);
   if (sp.card === -2 ? inside : sp.card === -1 ? !inside : sp.card && inside !== sp.card) return false;
-  if (sp.name) {
-    // El nombre completo de uno de la lista busca solo ese; un trozo, todos los que lo contengan.
-    const own = norm(contentName(item));
-    const wanted = norm(sp.name);
-    if (!own || (sp.exact ? own !== wanted : !wanted.split(/\s+/).every((w) => own.includes(w)))) return false;
-  }
+  // El nombre completo de uno de la lista busca solo ese; un trozo, todos los que lo contengan.
+  if (sp.name && !nameMatches(contentName(item), sp.name, sp.exact)) return false;
   if ((sp.grade || sp.stats.length) && !inside) return false;
   if (sp.grade && (d.skills || []).filter((s) => s.grade >= sp.grade).length < sp.count) return false;
   return sp.stats.every((s) => inRange(d[s.stat], s));
@@ -699,13 +739,14 @@ function matchesSp(item, { category, sp }) {
 
 const matchesLocal = (item, filters) => matchesShells(item, filters) && matchesSp(item, filters);
 
-export { apiSearch, containedVnum, contentName, dbSetting, el, fillSelect, fmt, iconEl, itemInfo, loadItems, matchesLocal, sleep, vnumsOf };
+export { LOCAL_APP, apiSearch, containedVnum, contentName, nameMatches, dbSetting, el, fillSelect, fmt, iconEl, itemInfo, loadItems, matchesLocal, sleep, vnumsOf };
 
 export class BazarView {
   constructor(root, { onStatus } = {}) {
     this.root = root;
     this.onStatus = onStatus || (() => {});
     this.all = [];        // anuncios descargados
+    this.insideCache = new Map(); // perlas descargadas hace poco, para no repetir la descarga al buscar otro nombre
     this.view = [];       // anuncios tras filtros y orden locales
     this.page = 0;        // página local de la tabla
     this.busy = false;
@@ -836,10 +877,11 @@ export class BazarView {
       close();
     };
     const open = () => {
-      found = f.name.disabled ? [] : suggestNames(f.name.value);
+      found = f.name.disabled ? [] : suggestNames(f.name.value, this.category);
       if (!found.length) { close(); return; }
       f.nameList.replaceChildren(...found.map((e, i) => el("div", { class: "bz-suggest-item", id: `bzName${i}`, role: "option", "aria-selected": "false",
-        onpointerdown: (ev) => ev.preventDefault(), onclick: () => choose(e) }, iconEl(e.i), el("span", { text: e.n }))));
+        onpointerdown: (ev) => ev.preventDefault(), onclick: () => choose(e) }, iconEl(e.i), el("span", { text: e.n }),
+          e.inside?.has(this.category) ? el("span", { class: "muted small bz-suggest-note", text: `${e.vnums.length ? "y " : ""}en ${HOLDER_CATEGORIES[this.category][0]}` }) : null)));
       f.nameList.classList.remove("hidden");
       f.nameList.scrollTop = 0;
       f.name.setAttribute("aria-expanded", "true");
@@ -875,7 +917,7 @@ export class BazarView {
   // Números de los objetos que se llaman exactamente así, si se eligió una sugerencia.
   exactVnums() {
     const vnums = this.exact ? itemNames().get(this.f.name.value.trim())?.vnums : null;
-    return vnums ? vnums.slice(0, MAX_VNUMS) : null;
+    return vnums?.length ? vnums.slice(0, MAX_VNUMS) : null;
   }
 
   // ---- conexión: de dónde salen los anuncios
@@ -1446,6 +1488,7 @@ export class BazarView {
       serverName: this.f.server.selectedOptions[0]?.textContent || "",
       form: this.formValues(),
       loaded: this.narrowed(),
+      inside: this.insidePasses(),
       rares: this.f.rare.disabled ? [0] : this.f.rare.values,
       filters: this.localFilters(),
     };
@@ -1505,6 +1548,20 @@ export class BazarView {
     };
   }
 
+  // Peticiones de más para encontrar lo buscado también dentro de perlas y portatarjetas: el bazar solo busca por el nombre
+  // de estos. Solo en sus categorías, porque hay que descargarlos y mirarlos uno a uno.
+  insidePasses() {
+    const holders = HOLDER_CATEGORIES[this.category]?.[1];
+    const text = this.f.name.value.trim();
+    if (!holders || !text || (!this.exact && norm(text).length < MIN_INSIDE)) return [];
+    // «Perla» o «portatarjetas» ya los encuentra todos por su nombre.
+    if (holders.some((v) => nameMatches(itemInfo(v).n, text, this.exact))) return [];
+    const { filters } = this.body(0);
+    const rares = this.f.rare.disabled ? [0] : this.f.rare.values;
+    return insideSubs(this.category, text, this.exact, filters.sub_category)
+      .flatMap((sub) => rares.map((rare) => ({ text, exact: !!this.exact, filters: { ...filters, sub_category: sub, rare, vnum: [] } })));
+  }
+
   setStatus(text) {
     if (this.f) this.f.statusLine.textContent = text;
     this.onStatus(text);
@@ -1521,10 +1578,10 @@ export class BazarView {
     for (const s of [f.sub, f.level, f.rare, f.upgrade]) s.disabled = on ? true : s.dataset.wasDisabled === "1";
   }
 
-  async fetchPage(index, rare) {
+  async fetchPage(index, rare, body = this.loaded) {
     for (let attempt = 0; ; attempt++) {
       try {
-        return await apiSearch({ ...this.loaded, filters: { ...this.loaded.filters, index, rare } });
+        return await apiSearch({ ...body, filters: { ...body.filters, index, rare } });
       } catch (e) {
         if (attempt >= RETRIES || this.cancel) throw e;
         const wait = 10 * (attempt + 1); // 10 s y luego 20 s
@@ -1558,7 +1615,9 @@ export class BazarView {
     const sub = this.contentSub(); // con el contenido elegido no hace falta bajarse los demás tipos
     if (sub) this.f.sub.value = String(sub);
     this.loaded = this.body(0);
+    const repeated = this.loadedKey === this.serverKey(); // la misma búsqueda otra vez: se quiere actualizada
     this.loadedKey = this.serverKey();
+    const inside = this.insidePasses();
     const rares = this.f.rare.disabled ? [0] : this.f.rare.values;
     this.f.stale.classList.add("hidden");
     this.all = [];
@@ -1598,11 +1657,43 @@ export class BazarView {
         if (this.cancel) { end = "Descarga detenida."; break; }
       }
     };
+    // Perlas y portatarjetas con lo buscado dentro. Los que ya han salido por su nombre no se repiten.
+    const lookInside = async () => {
+      const already = new Set(this.all.map((it) => it.item_vnum));
+      for (const pass of inside) {
+        const label = HOLDER_CATEGORIES[pass.filters.category][0];
+        const keep = (items) => this.all.push(...items.filter((it) => !already.has(it.item_vnum) && nameMatches(contentName(it), pass.text, pass.exact)));
+        const cacheKey = JSON.stringify([API, this.loaded.server, pass.filters]);
+        const cached = this.insideCache.get(cacheKey);
+        if (cached && !repeated && Date.now() - cached.time < INSIDE_FRESH_MS) {
+          keep(cached.items);
+          this.applyLocal(true);
+          continue;
+        }
+        const seen = [];
+        let size = 0;
+        for (let index = 0; index < MAX_PAGES && !this.cancel; index++) {
+          this.setStatus(`Mirando dentro de ${label}, página ${index + 1}… (${fmt.format(this.all.length)} anuncios encontrados)`);
+          const { items } = await this.fetchPage(index, pass.filters.rare, { server: original.server, lang: original.lang, filters: pass.filters });
+          pages++;
+          await loadItems(vnumsOf(items));
+          seen.push(...items);
+          keep(items);
+          if (items.length) this.applyLocal(true);
+          size = Math.max(size, items.length);
+          if (!items.length || items.length < size) break;
+          if (index === MAX_PAGES - 1) end = `He mirado las ${MAX_PAGES} primeras páginas de ${label}; puede haber más.`;
+        }
+        if (this.cancel) return;
+        this.insideCache.set(cacheKey, { time: Date.now(), items: seen });
+      }
+    };
     const wanted = this.f.name.value.trim();
     const original = this.loaded;
     let used = null;
     try {
       await download();
+      if (!this.cancel) await lookInside();
       for (const next of fallbacks) {
         if (this.all.length || this.cancel) break;
         this.loaded = { ...original, filters: next.filters };

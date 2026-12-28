@@ -1,6 +1,6 @@
 // Icono de descarga: aparece cuando hay una versión nueva publicada y, al pulsarlo, actualiza el programa.
 // Quien busca, descarga y sustituye el .exe es el propio programa (exe/Actualizador.cs); aquí solo se enseña y se pide.
-import { el, sleep } from "./bazar.js";
+import { LOCAL_APP, el, sleep } from "./bazar.js";
 
 const POLL_MS = 60000;
 const URL_STATUS = "actualizacion";
@@ -12,6 +12,7 @@ export class Updates {
     this.label = el("span");
     this.button = el("button", { type: "button", class: "up-button hidden", onclick: () => this.update() }, el("span", { class: "up-icon", text: "⬇", "aria-hidden": "true" }), this.label);
     root.append(this.button);
+    if (!LOCAL_APP) return; // la web se actualiza sola al recargarla
     this.poll();
     this.timer = setInterval(() => this.poll(), POLL_MS);
   }
@@ -30,7 +31,6 @@ export class Updates {
     if (this.working) return;
     const s = await this.status();
     if (!s || this.working) return;
-    document.querySelector(".brand")?.setAttribute("title", `Versión ${s.current}`);
     this.sayUpdated(s.current);
     this.info = s;
     this.button.classList.toggle("hidden", !s.available);

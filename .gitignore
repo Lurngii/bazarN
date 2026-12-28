@@ -5,3 +5,4 @@
 *.rar
 # Por si acaso: la clave de firma no se sube nunca
 clave-privada*
+/prueba-*/

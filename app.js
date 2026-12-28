@@ -8,4 +8,13 @@ view.show();
 new Alerts(view, document.getElementById("alerts"));
 new Updates(view, document.getElementById("updates"));
 
+// La versión sale del mismo archivo con el que se compila el .exe, que cambia publicar.bat.
+fetch("exe/Version.cs", { cache: "no-store" })
+  .then((r) => (r.ok ? r.text() : ""))
+  .then((text) => {
+    const version = /AssemblyVersion\("(\d+\.\d+\.\d+)/.exec(text)?.[1];
+    if (version) document.getElementById("version").textContent = `v${version}`;
+  })
+  .catch(() => { /* sin conexión: no se enseña */ });
+
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch((err) => console.warn("Service worker:", err));

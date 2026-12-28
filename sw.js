@@ -1,7 +1,7 @@
 // Service worker: guarda la interfaz para que la app se instale y abra rápido.
 // Las consultas al bazar (nosbazar.com) van siempre por la red.
-const CACHE = "bazar-nostale-v5";
-const SHELL = ["./", "index.html", "styles.css", "app.js", "bazar.js", "avisos.js", "actualizar.js", "manifest.webmanifest", "icons/logo.png", "icons/icon-192.png", "icons/icon-512.png", "datos/objetos.json", "datos/iconos.png"];
+const CACHE = "bazar-nostale-v7";
+const SHELL = ["./", "index.html", "styles.css", "app.js", "bazar.js", "avisos.js", "actualizar.js", "manifest.webmanifest", "icons/logo.png", "icons/icon-192.png", "icons/icon-512.png", "datos/objetos.json", "datos/iconos.png", "exe/Version.cs"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -13,6 +13,12 @@ self.addEventListener("activate", (event) => {
       .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
+});
+
+// Al pulsar una notificación se vuelve a la app.
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(self.clients.matchAll({ type: "window" }).then((list) => (list[0] ? list[0].focus() : self.clients.openWindow("./"))));
 });
 
 self.addEventListener("fetch", (event) => {

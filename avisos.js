@@ -1,6 +1,6 @@
 // Avisos: búsquedas que se repiten cada cierto tiempo y avisan cuando aparece algo que cumple lo pedido.
 // Funcionan mientras la app esté abierta (también minimizada). Se guardan en IndexedDB, en este ordenador.
-import { apiSearch, containedVnum, contentName, dbSetting, el, fillSelect, fmt, iconEl, itemInfo, loadItems, matchesLocal, sleep, vnumsOf } from "./bazar.js";
+import { LOCAL_APP, apiSearch, containedVnum, contentName, nameMatches, dbSetting, el, fillSelect, fmt, iconEl, itemInfo, loadItems, matchesLocal, sleep, vnumsOf } from "./bazar.js";
 
 const MAX_ALERTS = 10;
 const MAX_PAGES = 10;             // páginas por rareza en cada revisión, para no cargar a NosBazar
@@ -52,7 +52,7 @@ function itemKey(it) {
   return a.toString(36) + b.toString(36);
 }
 
-const pagesFor = (a) => (a.search.filters.sp?.name || a.search.filters.sp?.card > 0 ? MAX_PAGES_CONTENT : MAX_PAGES);
+const pagesFor = (a) => (a.search.inside?.length || a.search.filters.sp?.name || a.search.filters.sp?.card > 0 ? MAX_PAGES_CONTENT : MAX_PAGES);
 
 // Una especialista se nombra sola; de mascotas, compañeros y monturas se dice también la perla.
 const nameOf = (it) => {
@@ -198,23 +198,30 @@ export class Alerts {
   // Descarga lo necesario y devuelve lo que cumple el aviso.
   async check(a) {
     await loadItems([]); // espera a los nombres: hacen falta para filtrar por contenido
-    const maxPages = pagesFor(a);
+    const maxPages = pagesFor({ search: { filters: a.search.filters } });
     const found = [];
     let cut = false;
     const order = a.mode === "above" ? 1 : 0; // el juego ordena por precio: así se puede parar antes
-    for (const rare of a.search.rares) {
+    // La búsqueda normal y, si el nombre puede estar dentro de una perla, también esas perlas.
+    const { server, lang, filters } = a.search.loaded;
+    const passes = [...a.search.rares.map((rare) => ({ filters: { ...filters, rare } })), ...(a.search.inside || [])];
+    const known = new Set();
+    for (const pass of passes) {
+      const isInside = !!pass.text;
       let pageSize = 0;
       for (let index = 0; ; index++) {
         while (this.view.busy) await sleep(2000); // primero, las búsquedas que haces tú
-        const { items } = await apiSearch({ ...a.search.loaded, filters: { ...a.search.loaded.filters, index, rare, order } });
-        if (a.search.filters.sp) await loadItems(vnumsOf(items));
-        const matching = items.filter((it) => matchesLocal(it, a.search.filters));
+        const { items } = await apiSearch({ ...(isInside ? { server, lang } : a.search.loaded), filters: { ...pass.filters, index, order } });
+        if (a.search.filters.sp || isInside) await loadItems(vnumsOf(items));
+        const matching = items.filter((it) => matchesLocal(it, a.search.filters)
+          && (!isInside || (nameMatches(contentName(it), pass.text, pass.exact) && !known.has(itemKey(it)))));
+        if (!isInside) for (const it of items) known.add(itemKey(it));
         found.push(...matching.filter((it) => priceOk(a, it)));
         pageSize = Math.max(pageSize, items.length);
         if (!items.length || items.length < pageSize) break;
         if (followsCheapest(a) && matching.length) break; // ya está el más barato
         if ((a.mode === "below" || a.mode === "above") && !priceOk(a, items[items.length - 1])) break; // el resto no llega al precio
-        if (index === maxPages - 1) { cut = true; break; }
+        if (index === (isInside ? MAX_PAGES_CONTENT : maxPages) - 1) { cut = true; break; }
       }
     }
     await loadItems(vnumsOf(found));
@@ -266,13 +273,20 @@ export class Alerts {
   async system(title, text) {
     if (await this.tellDesktop(title, text, this.unread)) return;
     if ("Notification" in window && Notification.permission === "granted") {
-      const n = new Notification(title, { body: text, icon: "icons/icon-192.png" });
-      n.onclick = () => { window.focus(); this.open(); n.close(); };
+      const options = { body: text, icon: "icons/icon-192.png" };
+      try {
+        const n = new Notification(title, options);
+        n.onclick = () => { window.focus(); this.open(); n.close(); };
+      } catch {
+        // En los móviles solo se pueden enseñar a través del service worker.
+        (await navigator.serviceWorker?.getRegistration())?.showNotification(title, options);
+      }
     }
   }
 
   // Aviso al .exe: enseña la notificación de Windows y marca su icono de la barra. Sin título, solo actualiza el número.
   async tellDesktop(title, text, count) {
+    if (!LOCAL_APP) return false;
     try {
       const r = await fetch("aviso", { method: "POST", headers: { "X-Bazar-Avisos": String(count) }, body: title ? `${title}\n${text}` : "" });
       return r.status === 204;
@@ -296,7 +310,7 @@ export class Alerts {
     this.file = el("input", { type: "file", accept: "audio/*", class: "hidden", onchange: () => this.loadSound() });
     this.fileButton = el("button", { type: "button", text: "Elegir archivo…", onclick: () => this.file.click() });
     this.soundNote = el("div", { class: "muted small", role: "status" });
-    this.permission = el("button", { type: "button", text: "Permitir notificaciones de Windows", onclick: async () => { await Notification.requestPermission(); this.render(); } });
+    this.permission = el("button", { type: "button", text: "Permitir notificaciones", onclick: async () => { await Notification.requestPermission(); this.render(); } });
 
     this.dialog = el("dialog", { class: "bz-dialog av-dialog card", onclose: () => this.markRead() },
       el("div", { class: "av-head" }, el("b", { text: "🔔 Avisos" }), el("span", { class: "spacer" }),
@@ -365,7 +379,7 @@ export class Alerts {
     this.note.textContent = !this.leader && this.ready
       ? "Los avisos ya funcionan en otra ventana de la app. Gestiónalos desde ella."
       : this.list.length
-        ? "Se revisan mientras la app esté abierta, aunque la minimices."
+        ? LOCAL_APP ? "Se revisan mientras la app esté abierta, aunque la minimices." : "Se revisan mientras esta página esté abierta."
         : "Todavía no hay avisos. Elige en «Búsquedas» y «Filtros» lo que te interesa y pulsa «Crear aviso».";
     this.listBox.replaceChildren(...this.list.map((a) => this.renderAlert(a)));
     if (document.activeElement !== this.volume) this.volume.value = String(this.settings.volume);

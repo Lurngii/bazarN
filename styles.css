@@ -237,3 +237,4 @@ kbd {
 /* icono de descarga: hay una versión nueva */
 .up-button { display: flex; align-items: center; gap: 6px; padding: 6px 11px; border-color: var(--accent); color: var(--accent); font-weight: 700; line-height: 1.2; }
 .up-icon { font-size: 18px; }
+.bz-suggest-note { margin-left: auto; text-align: right; }

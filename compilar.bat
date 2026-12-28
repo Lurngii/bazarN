@@ -20,6 +20,7 @@ if not exist "%CSC%" set CSC=%WINDIR%\Microsoft.NET\Framework\v4.0.30319\csc.exe
  /resource:icons\icon-maskable-512.png,web/icons/icon-maskable-512.png ^
  /resource:datos\objetos.json,web/datos/objetos.json ^
  /resource:datos\iconos.png,web/datos/iconos.png ^
+ /resource:exe\Version.cs,web/exe/Version.cs ^
  /resource:exe\repositorio.txt,actualizaciones/repositorio ^
  /resource:exe\clave-publica.xml,actualizaciones/clave ^
  exe\BazarNosTale.cs exe\Actualizador.cs exe\Version.cs

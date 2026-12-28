@@ -47,12 +47,17 @@ static class Publicar
         string old = match.Groups[1].Value + "." + match.Groups[2].Value + "." + match.Groups[3].Value;
         string next = match.Groups[1].Value + "." + match.Groups[2].Value + "." + (int.Parse(match.Groups[3].Value) + 1);
 
-        Console.WriteLine("Última versión: " + old);
+        // Si la versión se ha subido a mano y aún no se ha preparado para publicar, se propone esa misma.
+        string prepared = PreparedVersion();
+        bool pending = prepared != null && Version.Parse(old) > Version.Parse(prepared);
+        if (pending) next = old;
+
+        Console.WriteLine("Última versión: " + (pending ? prepared : old));
         Console.Write("Versión nueva [" + next + "]: ");
         string typed = (Console.ReadLine() ?? "").Trim();
         if (typed != "") next = typed;
-        if (!Regex.IsMatch(next, @"^\d{1,4}\.\d{1,4}\.\d{1,4}$") || Version.Parse(next) <= Version.Parse(old))
-            throw new Exception("La versión debe tener la forma 1.2.3 y ser mayor que " + old + ".");
+        if (!Regex.IsMatch(next, @"^\d{1,4}\.\d{1,4}\.\d{1,4}$") || Version.Parse(next) <= Version.Parse(pending ? prepared : old))
+            throw new Exception("La versión debe tener la forma 1.2.3 y ser mayor que " + (pending ? prepared : old) + ".");
         Console.Write("Novedades, en una línea (se ven en la notificación): ");
         string notes = (Console.ReadLine() ?? "").Trim();
 
@@ -87,6 +92,15 @@ static class Publicar
         Console.WriteLine("La app de los demás lo verá en unos 30 minutos, o al abrirla.");
         Process.Start("explorer.exe", "\"" + folder + "\"");
         Process.Start(url);
+    }
+
+    // La última que se preparó en la carpeta publicar, o null si no hay ninguna.
+    static string PreparedVersion()
+    {
+        const string file = @"publicar\version.txt";
+        if (!File.Exists(file)) return null;
+        string[] lines = File.ReadAllLines(file);
+        return lines.Length > 1 && Regex.IsMatch(lines[1], @"^\d{1,4}\.\d{1,4}\.\d{1,4}$") ? lines[1] : null;
     }
 
     static string AskRepository()

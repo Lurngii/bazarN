@@ -1,0 +1,7 @@
+# Lo que se genera al compilar y publicar: va en Releases, no en el codigo
+/publicar/
+*.exe
+*.exe.*
+*.rar
+# Por si acaso: la clave de firma no se sube nunca
+clave-privada*

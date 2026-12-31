@@ -302,7 +302,7 @@ const betNeed = ({ q, onFail }, { rolls, fails }) => q * (onFail ? fails : rolls
 const usable = (o, type) => !o.for || type.startsWith(o.for);
 
 // Las opciones de concha con las que sale un equipo de héroe de esa rareza: primero el tipo de concha y luego cada hueco,
-// sin repetir opción dentro del mismo nivel. El nivel (1 a 12) es el rango de la opción; en las armaduras se le suman 12.
+// sin que ninguna opción salga dos veces, tampoco con otra letra. El nivel (1 a 12) es el rango de la opción; en las armaduras se le suman 12.
 export function rollShells(tables, rarity, armor, random = Math.random) {
   if (rarity < 1) return { kind: "", shells: [] };
   const pick = (list, weight) => {
@@ -318,7 +318,7 @@ export function rollShells(tables, rarity, armor, random = Math.random) {
   for (const [level, chance] of slots) {
     if (chance < 1 && random() >= chance) continue;
     const grade = level + (armor ? 12 : 0);
-    const free = tables.opciones[armor ? "a" : "w"][level].filter(([vnum]) => !shells.some((s) => s.vnum === vnum && s.grade === grade));
+    const free = tables.opciones[armor ? "a" : "w"][level].filter(([vnum]) => !shells.some((s) => s.vnum === vnum));
     if (!free.length) continue;
     const [vnum, min, max] = pick(free, ([, , , w]) => w);
     shells.push({ vnum, grade, value: min + Math.floor(random() * (max - min + 1)), upgrade: 0 });

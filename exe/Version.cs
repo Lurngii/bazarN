@@ -1,2 +1,2 @@
 // Versión de la app. La sube publicar.bat; no hace falta tocarla a mano.
-[assembly: System.Reflection.AssemblyVersion("2.0.2.0")]
+[assembly: System.Reflection.AssemblyVersion("2.0.3.0")]

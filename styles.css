@@ -312,6 +312,10 @@ kbd {
 .op-price-edit .ghost { padding: 2px 6px; }
 .op-price-edit .bz-price { flex: 1; }
 .op-price-note { margin-top: 2px; }
+.op-price-row { flex-wrap: wrap; }
+.op-price-row > .grow { flex: 1 1 0; }
+.op-sub { padding-left: 8px; border-left: 2px solid #44494b; }
+.op-craft { flex-basis: 100%; cursor: pointer; }
 .op-progress:not(:has(button:not(.hidden))):has(span:empty) { display: none; }
 /* Mismo tamaño en todas las secciones: solo se desplaza la lista. */
 .op-materials { height: min(800px, 94vh); overflow: hidden; }

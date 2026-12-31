@@ -5,9 +5,14 @@ import { parsePrice } from "./avisos.js";
 
 const GOLD = 1046;
 const PAGE = 30;                  // anuncios por página de NosBazar
+const GROUP = 30;                 // materiales que se piden juntos a NosBazar
+const RETRIES = 3;                // si NosBazar rechaza una petición
 const MAX_PAGES = 10;             // páginas por material: con más ofertas que esas, se usa la última vista
 const MAX_ROLLS = 100000;         // tope de tiradas al optimizar «hasta alcanzar»
 const PERFECTION_STATS = [["Ataque", 3], ["Defensa", 3], ["Elemento", 3], ["HP/MP", 3], ["Res. fuego", 1], ["Res. agua", 1], ["Res. luz", 1], ["Res. tinieblas", 1]];
+
+// Almas brillantes y sus equivalentes de dragón (de +0 a +15): con pergamino protector solo se gastan al acertar.
+const SOULS = [2283, 2284, 2285, 2511, 2512, 2513];
 
 // states: lo que puede salir, en el orden de los porcentajes. effect: qué pasa con cada uno si nada lo evita
 // pityFrom: desde ese nivel cada tirada sin éxito llena una barra (tanto como el % de éxito) y, llena, la siguiente sale segura.
@@ -18,9 +23,11 @@ const SIMS = {
     menu: "Mejora SP", button: "Mejorar", empty: "Elige una tarjeta",
     states: [["Éxito", "ok", "up"], ["Alma destruida", "warn", "broken"], ["Fallo", "bad"]], brokenLabel: "Alma destruida",
     options: [
-      { id: "protect", label: "Pergamino protector", item: (level) => (level < 10 ? 1363 : level < 15 ? 1364 : 9287), saves: 1 },
+      { id: "protect", group: "scroll", label: "Pergamino protector", item: (level) => (level < 10 ? 1363 : level < 15 ? 1364 : 9287), saves: 1, spares: SOULS },
+      { id: "premium", group: "scroll", label: "Pergamino prémium (mitad de oro, plumas y cristales)", item: (level) => (level < 10 ? 9497 : level < 15 ? 9498 : 9499), saves: 1, half: [GOLD, 2282, 1030], spares: SOULS },
       { id: "revive", label: "Reanimar el alma si se destruye", item: () => 1365, fixes: 1 },
     ],
+    note: "Con pergamino protector, hasta +15 los fallos no gastan las almas (ni la piel, la sangre o el corazón de dragón): en varios intentos se cuentan una sola vez. En las SP9 a SP12 y los oficios sí se gastan siempre.",
   },
   perfeccion: {
     menu: "Mejora perfección", button: "Perfeccionar", empty: "Elige una tarjeta",
@@ -87,6 +94,72 @@ export function priceFor(offers, need) {
   return { price: offers.at(-1)?.price ?? 0, offers: offers.length, enough: false, total };
 }
 
+// Los precios de varios materiales con las menos peticiones posibles: NosBazar los devuelve juntos, ordenados por objeto y precio.
+// jobs: [{ market, q }]; ask(vnums, index): los anuncios de esa página, o null si se ha parado; found(job, precio): según se van sabiendo.
+export async function searchPrices(jobs, ask, found) {
+  const offers = new Map();
+  let pending = [...jobs].sort((a, b) => a.market - b.market);
+  let asked = pending.map((j) => j.market);
+  let index = 0;
+  while (pending.length) {
+    const items = await ask(asked, index);
+    if (!items) return;
+    for (const it of items) {
+      if (!offers.has(it.item_vnum)) offers.set(it.item_vnum, []);
+      offers.get(it.item_vnum).push({ price: it.bazar_price, amount: it.amount });
+    }
+    const end = items.length < PAGE;
+    const last = items.at(-1)?.item_vnum;
+    const priceOf = (job) => priceFor((offers.get(job.market) || []).sort((a, b) => a.price - b.price), job.q);
+    // De los anteriores al último ya se ha visto todo; del último basta con llegar a la cantidad o al tope.
+    const ready = (job) => end || job.market < last || (job.market === last && (priceOf(job).enough || offers.get(last).length >= MAX_PAGES * PAGE));
+    const done = pending.filter(ready);
+    pending = pending.filter((job) => !done.includes(job));
+    for (const job of done) found(job, priceOf(job));
+    // Si del último ya no hace falta más, se pide de nuevo sin él para saltarse el resto de sus anuncios.
+    if (pending.some((job) => job.market === last)) index++;
+    else { asked = pending.map((j) => j.market); index = 0; }
+  }
+}
+
+// Qué hay que comprar y qué craftear para hacer varias piezas. items: [{ v, q }] de una pieza; recipes: de qué se hace cada material;
+// crafted: los que se ha elegido craftear; have(v): los que ya se tienen, que se gastan una sola vez aunque hagan falta en varios sitios.
+export function craftPlan(items, times, recipes, crafted, have = () => 0) {
+  const parts = (v) => (crafted.has(v) && recipes[v]) || [];
+  const direct = new Set(items.map(({ v }) => v));
+  const shown = []; // en el orden en que se enseñan, cada uno una vez y bajo lo que lo necesita
+  const listed = new Set();
+  const show = (v, depth) => {
+    if (listed.has(v) || (depth && direct.has(v))) return;
+    listed.add(v);
+    shown.push({ v, depth });
+    for (const [m] of parts(v)) show(m, depth + 1);
+  };
+  for (const { v } of items) show(v, 0);
+  // Para las cuentas, cada material va después de todo lo que lo usa.
+  const order = [];
+  const seen = new Set();
+  const visit = (v) => {
+    if (seen.has(v)) return;
+    seen.add(v);
+    for (const [m] of parts(v)) visit(m);
+    order.unshift(v);
+  };
+  for (const { v } of items) visit(v);
+  const demand = new Map();
+  const add = (v, q) => demand.set(v, (demand.get(v) || 0) + q);
+  for (const { v, q } of items) add(v, q * times);
+  const buy = new Map();
+  const make = new Map();
+  for (const v of order) {
+    const missing = Math.max(0, (demand.get(v) || 0) - have(v));
+    if (!parts(v).length) { buy.set(v, missing); continue; }
+    make.set(v, missing);
+    for (const [m, q] of parts(v)) add(m, q * missing);
+  }
+  return { shown, demand, buy, make };
+}
+
 // Porcentajes con el extra del evento o del pergamino: lo que gana el éxito lo pierden los demás.
 export function withBonus(chances, factor) {
   const win = Math.min(100, chances[0] * factor);
@@ -126,7 +199,7 @@ export function roll(sim, levels, st, random = Math.random) {
   const { gold, items } = costOf(sim, level, st);
   const kept = options.some((o) => o.keeps === state) && random() < 0.5; // el pergamino salva los materiales, no el oro
   spend(GOLD, gold);
-  for (const { v, q, scroll } of items) if (scroll || !kept) spend(v, q);
+  for (const { v, q, scroll, once } of items) if (scroll || (!kept && !(once && state))) spend(v, q);
   const row = st.stats[st.level] ||= sim.states.map(() => 0);
   row[state]++;
   st.rolls++;
@@ -148,15 +221,17 @@ function chancesOf(sim, level, st) {
   return withBonus(level.p, (1 + (st.event ? st.eventPct : 0) / 100) * (1 + bonus / 100));
 }
 
-// Lo que gasta una tirada: oro y objetos, con los pergaminos elegidos. En Frostale, la mitad redondeando hacia arriba.
+// Lo que gasta una tirada: oro y objetos, con los pergaminos elegidos. La mitad del pergamino y la de Frostale se suman, redondeando hacia arriba.
 export function costOf(sim, level, st) {
   const options = sim.options.filter((o) => st.used.has(o.id));
   const half = new Set(options.flatMap((o) => o.half || []));
   const cut = (v, q) => {
-    const cost = half.has(v) ? q / 2 : q;
+    const cost = half.has(v) ? Math.ceil(q / 2) : q;
     return st.frostale && !sim.noFrostale ? Math.ceil(cost / 2) : cost;
   };
-  const items = (level.m[st.type] || level.m[0] || Object.values(level.m)[0]).map(([v, q]) => ({ v, q: cut(v, q) }));
+  // once: solo se gasta al acertar, así que en cada nivel se paga una vez por muchos intentos que haga falta.
+  const spared = new Set(options.flatMap((o) => o.spares || []));
+  const items = (level.m[st.type] || level.m[0] || Object.values(level.m)[0]).map(([v, q]) => ({ v, q: cut(v, q), ...(spared.has(v) ? { once: true } : {}) }));
   for (const o of options) if (o.saves != null) items.push({ v: o.item(st.level), q: 1, scroll: true });
   return { gold: cut(GOLD, level.oro), items };
 }
@@ -183,6 +258,7 @@ export class Optimizer {
     this.progress = [];
     this.listRows = [];
     this.listGroups = [];
+    this.crafted = new Set(JSON.parse(localStorage.getItem("gv.optimizar.craftear") || "[]")); // materiales que se craftean en vez de comprarse
     this.discount = localStorage.getItem("gv.optimizar.descuento") === "1";
     this.frostale = localStorage.getItem("gv.optimizar.frostale") === "1"; // vale para todos los simuladores
     this.build(root);
@@ -533,12 +609,38 @@ export class Optimizer {
   // Lo que hay que comprar de un material, quitando lo que ya se tiene si se ha marcado el descuento.
   toBuy(v, q) { return this.discount ? Math.max(0, q - this.have(v)) : q; }
 
+  // Con qué objeto se busca en el bazar: los pergaminos de producción solo se venden sellados. 0: no se vende.
+  marketItem(v) { return data.sellados[v] || (itemInfo(v).unsellable ? 0 : v); }
+
+  plan(items, times, gross = false) {
+    return craftPlan(items, times, data.recetas, this.crafted, gross || !this.discount ? undefined : (v) => this.have(v));
+  }
+
+  // Lo que sale craftear uno comprando lo que no se craftee; null si falta algún precio.
+  craftPrice(v) {
+    let total = 0;
+    for (const [m, q] of data.recetas[v]) {
+      const price = this.crafted.has(m) && data.recetas[m] ? this.craftPrice(m) : this.price(m);
+      if (price == null) return null;
+      total += price * q;
+    }
+    return total;
+  }
+
+  // Los materiales que se enseñan con su precio: los de una tirada o, en crafteo, también los de lo que se craftea.
+  lines(cost) {
+    if (!cost) return [];
+    if (!this.sim.craft) return cost.items.map((item) => ({ ...item, depth: 0 }));
+    const { shown, demand } = this.plan(cost.items, 1, true);
+    return shown.map(({ v, depth }) => ({ v, depth, q: demand.get(v) }));
+  }
+
   // Lo que cuestan varias tiradas iguales. unknown: materiales que hay que comprar y no tienen precio.
   bill(cost, times = 1) {
     let total = cost.gold * times;
     let unknown = 0;
-    for (const { v, q } of cost.items) {
-      const buy = this.toBuy(v, q * times);
+    const list = this.sim.craft ? [...this.plan(cost.items, times).buy] : cost.items.map(({ v, q, once }) => [v, this.toBuy(v, once ? q : q * times)]);
+    for (const [v, buy] of list) {
       if (!buy) continue;
       const price = this.price(v);
       if (price == null) unknown++;
@@ -550,8 +652,11 @@ export class Optimizer {
   serverText() { return `Servidor: ${this.view.f.server.selectedOptions[0]?.textContent || "sin elegir"} (se cambia en «Búsquedas»)`; }
 
   // Una fila con el precio y lo que se tiene de un material. quantity: para cuántas unidades se busca al actualizarlo.
-  priceRow(v, quantity, changed) {
-    const { n, i, unsellable } = itemInfo(v);
+  // depth: a qué nivel va dentro de lo que se craftea. craft: si se puede elegir craftearlo.
+  priceRow(v, quantity, changed, { depth = 0, craft = false } = {}) {
+    const { n, i } = itemInfo(v);
+    const unsellable = !this.marketItem(v);
+    const sealed = data.sellados[v];
     const input = el("input", { type: "text", inputmode: "decimal", autocomplete: "off", placeholder: "Sin precio", "aria-label": `Precio por unidad de ${n}` });
     input.addEventListener("input", () => {
       const price = parsePrice(input.value);
@@ -573,8 +678,22 @@ export class Optimizer {
     const reload = unsellable ? null : el("button", { type: "button", class: "ghost", title: "Actualizar con el precio de NosBazar", "aria-label": `Actualizar el precio de ${n} con NosBazar`, text: "↻", onclick: () => this.updatePrices([[v, quantity()]]) });
     const box = el("div", { class: "op-price-row" }, iconEl(i),
       el("div", { class: "grow" }, el("div", { text: n }), need,
-        el("div", { class: "op-price-edit" }, el("label", {}, "Precio", input), reload, el("label", {}, "Tengo", have), sum), note));
-    return { v, name: n, unsellable, box, input, have, need, note, sum };
+        el("div", { class: "op-price-edit" }, el("label", {}, "Precio", input), reload, el("label", { title: sealed ? "Solo los que ya tengas abiertos" : null }, sealed ? "Abiertos" : "Tengo", have), sum), note));
+    if (depth) { box.classList.add("op-sub"); box.style.marginLeft = `${depth * 16}px`; }
+    let craftBox = null;
+    let craftNote = null;
+    if (craft && data.recetas[v]) {
+      craftBox = el("input", { type: "checkbox", checked: this.crafted.has(v), onchange: () => {
+        if (craftBox.checked) this.crafted.add(v);
+        else this.crafted.delete(v);
+        localStorage.setItem("gv.optimizar.craftear", JSON.stringify([...this.crafted]));
+        this.renderPrices();
+        this.rows.get(v).craftBox.focus(); // las filas se han rehecho
+      } });
+      craftNote = el("span", { class: "muted small" });
+      box.append(el("label", { class: "op-check op-craft", title: `Se hace con ${data.recetas[v].map(([m, q]) => `${q} × ${itemInfo(m).n}`).join(", ")}` }, craftBox, "Craftear", craftNote));
+    }
+    return { v, name: n, unsellable, sealed, craftBox, craftNote, box, input, have, need, note, sum };
   }
 
   fillRow(row) {
@@ -587,19 +706,19 @@ export class Optimizer {
     row.note.textContent = this.queue.some((job) => job.key === key) ? "Buscando en NosBazar…"
       : this.noOffers.has(key) ? `No hay ofertas en NosBazar${saved ? ": se mantiene el precio anterior" : ": escribe tú el precio"}`
         : !saved ? (row.unsellable ? "No se vende en NosBazar: escribe tú el precio" : "") : !saved.t ? "Precio puesto por ti"
-          : `NosBazar, ${when}${saved.few ? `: solo había ${fmt.format(saved.few)} a la venta` : `, comprando ${fmt.format(saved.q)}`}`;
+          : `NosBazar${row.sealed ? " (sellado)" : ""}, ${when}${saved.few ? `: solo había ${fmt.format(saved.few)} a la venta` : `, comprando ${fmt.format(saved.q)}`}`;
   }
 
   renderPrices() {
     const cost = this.cost();
-    const items = cost?.items || [];
+    const items = this.lines(cost);
     this.needs = new Map(items.map(({ v, q }) => [v, q]));
     this.server.textContent = this.serverText();
     // Las filas solo se rehacen si cambian los objetos: así no se pierde lo que se está escribiendo.
-    const rowsKey = `${this.key}|${this.serverId}|${items.map(({ v }) => v).join()}`;
+    const rowsKey = `${this.key}|${this.serverId}|${items.map(({ v, depth }) => `${v}.${depth}`).join()}`;
     if (rowsKey !== this.rowsKey) {
       this.rowsKey = rowsKey;
-      this.rows = new Map(items.map(({ v }) => [v, this.priceRow(v, () => this.needs.get(v) || 1, () => { this.renderPrices(); this.renderStatsIfNeeded(); })]));
+      this.rows = new Map(items.map(({ v, depth }) => [v, this.priceRow(v, () => this.needs.get(v) || 1, () => { this.renderPrices(); this.renderStatsIfNeeded(); }, { depth, craft: this.sim.craft })]));
       this.gold = el("div", { class: "op-price-row" });
       this.rowsBox.replaceChildren(...(cost ? [this.gold] : [el("div", { class: "muted", text: this.sim.craft ? "Elige qué fabricar para ver su precio." : "Ya está al nivel máximo." })]), ...[...this.rows.values()].map((r) => r.box));
     }
@@ -607,11 +726,15 @@ export class Optimizer {
       this.gold.classList.toggle("hidden", !cost.gold);
       this.gold.replaceChildren(iconEl(itemInfo(GOLD).i), el("div", { class: "grow", text: "Oro" }), el("b", { class: "bz-price", text: fmt.format(cost.gold) }));
     }
+    const one = cost && this.sim.craft ? this.plan(cost.items, 1) : null;
     for (const { v, q } of items) {
       const row = this.rows.get(v);
       this.fillRow(row);
       const price = this.price(v);
-      row.sum.textContent = price != null ? fmt.format(Math.round(price * this.toBuy(v, q))) : "-";
+      row.sum.textContent = one?.make.has(v) ? "Se craftea" : price != null ? fmt.format(Math.round(price * (one ? one.buy.get(v) : this.toBuy(v, q)))) : "-";
+      if (!row.craftNote) continue;
+      const made = this.craftPrice(v);
+      row.craftNote.textContent = made == null ? "" : `sale a ${fmt.format(Math.round(made))} la unidad${price == null || price === made ? "" : made < price ? " (más barato que comprarlo)" : " (más caro que comprarlo)"}`;
     }
     this.reload.classList.toggle("hidden", !this.windowPrices().length);
     this.renderTotals(cost);
@@ -629,9 +752,13 @@ export class Optimizer {
     this.oneTotal.textContent = cost ? fmt.format(Math.round(this.bill(cost).total)) : "-";
     this.allTotal.textContent = cost ? fmt.format(Math.round(all.total)) : "-";
     this.missing.textContent = all?.unknown ? `Falta el precio de ${all.unknown} ${all.unknown === 1 ? "objeto" : "objetos"}: no ${all.unknown === 1 ? "está" : "están"} en el total.` : "";
-    for (const { v, q } of cost?.items || []) {
-      const buy = this.toBuy(v, q * n);
-      this.rows.get(v).need.textContent = `${fmt.format(q)} por ${craft ? "pieza" : "tirada"}${this.discount ? (buy ? ` · te faltan ${fmt.format(buy)} para ${label}` : ` · tienes de sobra para ${label}`) : ""}`;
+    const plan = cost && craft ? this.plan(cost.items, n) : null;
+    const once = new Set((cost?.items || []).filter((item) => item.once).map((item) => item.v));
+    for (const [v, q] of this.needs) {
+      const make = plan?.make.get(v);
+      const buy = plan ? plan.buy.get(v) : this.toBuy(v, once.has(v) ? q : q * n);
+      this.rows.get(v).need.textContent = `${fmt.format(q)} ${once.has(v) ? "solo al acertar" : `por ${craft ? "pieza" : "tirada"}`}${make ? ` · hay que craftear ${fmt.format(make)} para ${label}`
+        : this.discount ? (buy ? ` · te faltan ${fmt.format(buy)} para ${label}` : ` · no te hacen falta más para ${label}`) : ""}`;
     }
   }
 
@@ -683,7 +810,7 @@ export class Optimizer {
   windowPrices() {
     const list = new Map(this.needs);
     for (const { items } of this.pityRows()) for (const { v, q } of items) if (!this.needs.has(v)) list.set(v, Math.max(q, list.get(v) || 0));
-    return [...list].filter(([v]) => !itemInfo(v).unsellable);
+    return [...list].filter(([v]) => this.marketItem(v));
   }
 
   // El aviso de cómo va, con su botón de parar; hay uno en cada ventana.
@@ -703,6 +830,7 @@ export class Optimizer {
 
   stopUpdate() {
     this.queue = [];
+    this.stopped = this.updating;
     this.tell("Actualización parada. Los precios ya encontrados se han guardado.");
     this.pricesChanged();
   }
@@ -718,7 +846,7 @@ export class Optimizer {
     if (!server) { this.tell("Espera a que se cargue la lista de servidores."); return; }
     for (const [v, q] of list) {
       const key = this.priceKey(v);
-      if (!this.queue.some((job) => job.key === key)) this.queue.push({ key, server, v, q });
+      if (!this.queue.some((job) => job.key === key)) this.queue.push({ key, server, v, market: this.marketItem(v), q });
     }
     this.pricesChanged();
     if (!this.updating) this.work();
@@ -727,22 +855,23 @@ export class Optimizer {
   async work() {
     this.updating = true;
     let done = 0;
-    let message = "";
     try {
       while (this.queue.length) {
-        const job = this.queue[0];
-        const found = await this.findPrice(job, `${done + 1} de ${done + this.queue.length}`);
-        if (this.queue[0] !== job) { done = 0; continue; } // se ha parado mientras se buscaba
-        this.queue.shift();
-        done++;
-        if (found.offers) {
-          this.noOffers.delete(job.key);
-          this.setPrice(job.key, { p: found.price, t: Date.now(), q: job.q, ...(found.enough ? {} : { few: found.total }) });
-        } else this.noOffers.add(job.key);
-        if (!this.queue.length) message = `${done === 1 ? "Precio actualizado" : `${fmt.format(done)} precios actualizados`}.`;
+        const { server } = this.queue[0];
+        const group = this.queue.filter((job) => job.server === server).slice(0, GROUP);
+        const active = () => group.some((job) => this.queue.includes(job)); // al parar se vacía la cola
+        await searchPrices(group, (vnums, index) => this.askPrices(server, vnums, index, active, () => `${done + 1} de ${done + this.queue.length}`), (job, found) => {
+          this.queue = this.queue.filter((other) => other !== job);
+          done++;
+          if (found.offers) {
+            this.noOffers.delete(job.key);
+            this.setPrice(job.key, { p: found.price, t: Date.now(), q: job.q, ...(found.enough ? {} : { few: found.total }) });
+          } else this.noOffers.add(job.key);
+        });
+        if (this.stopped) { this.stopped = false; done = 0; }
         this.pricesChanged();
       }
-      if (message) this.tell(message);
+      if (done) this.tell(`${done === 1 ? "Precio actualizado" : `${fmt.format(done)} precios actualizados`}.`);
     } catch (e) {
       this.queue = [];
       this.tell(`${e.message} Los precios ya encontrados se han guardado: vuelve a pulsar «Actualizar» para seguir.`);
@@ -752,29 +881,35 @@ export class Optimizer {
     }
   }
 
-  // El precio de la oferta con la que se llega a la cantidad, comprando de la más barata en adelante.
-  async findPrice(job, step) {
-    const offers = [];
-    for (let index = 0; index < MAX_PAGES; index++) {
-      while (this.queue[0] === job && this.view.busy) {
+  // Una página de anuncios de varios materiales; si NosBazar la rechaza, se espera y se repite. null: se ha parado.
+  async askPrices(server, vnums, index, active, step) {
+    this.pricesChanged(); // se enseña lo encontrado hasta ahora
+    for (let attempt = 0; ; attempt++) {
+      while (active() && this.view.busy) {
         this.tell("Los precios se buscan al acabar la búsqueda en curso.");
         await sleep(1000);
       }
-      if (this.queue[0] !== job) return null;
-      this.tell(`Buscando en NosBazar: ${itemInfo(job.v).n} (${step})…`);
-      const { items } = await apiSearch({ server: job.server, lang: "ES", filters: { index, category: 0, sub_category: 0, level: 0, rare: 0, upgrade: 0, order: 0, vnum: [job.v] } });
-      offers.push(...items.filter((it) => it.item_vnum === job.v).map((it) => ({ price: it.bazar_price, amount: it.amount })));
-      if (items.length < PAGE || priceFor(offers, job.q).enough) break;
+      if (!active()) return null;
+      this.tell(`Buscando precios en NosBazar (${step()})…`);
+      try {
+        const { items } = await apiSearch({ server, lang: "ES", filters: { index, category: 0, sub_category: 0, level: 0, rare: 0, upgrade: 0, order: 0, vnum: vnums } });
+        return active() ? items : null;
+      } catch (e) {
+        if (!active()) return null;
+        if (attempt >= RETRIES) throw e;
+        const wait = 10 * (attempt + 1);
+        this.tell(`NosBazar no ha respondido (suele ser por muchas peticiones seguidas). Reintento en ${wait} s…`);
+        for (let i = 0; i < wait && active(); i++) await sleep(1000);
+      }
     }
-    return priceFor(offers.sort((a, b) => a.price - b.price), job.q);
   }
-
   // ---- todos los materiales
   // Cada uno sale una vez, en el primer apartado que lo usa, con lo máximo que pide una sola tirada (o pieza).
   materials() {
     const extras = "Pergaminos y otros objetos";
     const gear = "Equipos";
-    const groups = new Map([...Object.values(SIMS).filter((s) => !s.craft).map((s) => s.menu), extras, gear, SIMS.crafteo.menu].map((name) => [name, []]));
+    const inner = "Para craftear materiales";
+    const groups = new Map([...Object.values(SIMS).filter((s) => !s.craft).map((s) => s.menu), extras, gear, SIMS.crafteo.menu, inner].map((name) => [name, []]));
     const seen = new Map();
     const add = (name, v, q) => {
       const known = seen.get(v);
@@ -794,6 +929,12 @@ export class Optimizer {
     }
     // Lo primero de cada receta es el arma, armadura o accesorio del que se parte.
     for (const recipe of data.crafteo) for (const [index, [v, q]] of recipe.m.entries()) add(index ? SIMS.crafteo.menu : gear, v, q);
+    // Y lo que haría falta para una pieza crafteándolo todo.
+    const every = new Set(Object.keys(data.recetas).map(Number));
+    const known = new Set(seen.keys());
+    for (const recipe of data.crafteo) {
+      for (const [v, q] of craftPlan(recipe.m.map(([m, n]) => ({ v: m, q: n })), 1, data.recetas, every).demand) if (!known.has(v)) add(inner, v, q);
+    }
     return groups;
   }
 

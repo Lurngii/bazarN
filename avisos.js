@@ -28,7 +28,7 @@ const zoneOf = ({ mode, price, priceTo }, item) => (item.bazar_price > (mode ===
 
 // ---------------------------------------------------------------- precios
 // «1.200.000», «500k», «1,5kk»…
-function parsePrice(text) {
+export function parsePrice(text) {
   const s = text.trim().toLowerCase().replace(/\s/g, "");
   const m = /^(\d+(?:[.,]\d+)?)(k{1,3}|m)$/.exec(s);
   // En «1.500k» el punto separa miles; en «1,5kk», decimales.

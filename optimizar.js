@@ -1,0 +1,846 @@
+// Optimizar: simuladores de mejora y recetas de fabricación, con lo que cuesta cada tirada según NosBazar.
+// Los porcentajes y materiales están en datos/optimizacion.json (origen: nosapki.com; las hadas, nostar.fr).
+import { apiSearch, dbSetting, el, fmt, iconEl, itemInfo, loadItems, sleep } from "./bazar.js";
+import { parsePrice } from "./avisos.js";
+
+const GOLD = 1046;
+const PAGE = 30;                  // anuncios por página de NosBazar
+const MAX_PAGES = 10;             // páginas por material: con más ofertas que esas, se usa la última vista
+const MAX_ROLLS = 100000;         // tope de tiradas al optimizar «hasta alcanzar»
+const PERFECTION_STATS = [["Ataque", 3], ["Defensa", 3], ["Elemento", 3], ["HP/MP", 3], ["Res. fuego", 1], ["Res. agua", 1], ["Res. luz", 1], ["Res. tinieblas", 1]];
+
+// states: lo que puede salir, en el orden de los porcentajes. effect: qué pasa con cada uno si nada lo evita
+// pityFrom: desde ese nivel cada tirada sin éxito llena una barra (tanto como el % de éxito) y, llena, la siguiente sale segura.
+//   up sube, broken queda inutilizado hasta repararlo, lost se pierde, down baja un nivel.
+// options: objetos que se pueden usar. saves evita ese resultado y se gasta en cada tirada; fixes lo repara y se gasta solo entonces.
+const SIMS = {
+  sp: {
+    menu: "Mejora SP", button: "Mejorar", empty: "Elige una tarjeta",
+    states: [["Éxito", "ok", "up"], ["Alma destruida", "warn", "broken"], ["Fallo", "bad"]], brokenLabel: "Alma destruida",
+    options: [
+      { id: "protect", label: "Pergamino protector", item: (level) => (level < 10 ? 1363 : level < 15 ? 1364 : 9287), saves: 1 },
+      { id: "revive", label: "Reanimar el alma si se destruye", item: () => 1365, fixes: 1 },
+    ],
+  },
+  perfeccion: {
+    menu: "Mejora perfección", button: "Perfeccionar", empty: "Elige una tarjeta",
+    states: [["Éxito", "ok", "up"], ["Fallo", "bad"]], options: [],
+    note: "Las gemas de perfección no se venden en el bazar: escribe tú lo que te cuestan.", noFrostale: true,
+  },
+  equipo: {
+    menu: "Optimización de equipo", button: "Optimizar", empty: "Elige un arma o una armadura",
+    states: [["Éxito", "ok", "up"], ["Nivel fijado", "warn", "broken"], ["Fallo", "bad", "lost"]], brokenLabel: "Nivel fijado",
+    options: [
+      { id: "protect", group: "scroll", label: "Pergamino de protección", item: () => 1218, saves: 2 },
+      { id: "golden", group: "scroll", label: "Pergamino dorado (mitad de oro y de polvo de Cella)", item: () => 5369, saves: 2, half: [GOLD, 1014] },
+      { id: "amulet", label: "Amuleto del refuerzo si se fija el nivel", item: () => 284, fixes: 1 },
+    ],
+    pityFrom: 10, pityScroll: "protect", // sin pergamino, un fallo destruye el objeto y se pierde la barra
+    note: "Todas las armas y armaduras piden los mismos materiales.",
+  },
+  runas: {
+    menu: "Runas", button: "Tallar runa", empty: "Elige un arma o una armadura",
+    states: [["Éxito", "ok", "up"], ["Daño", "warn", "broken"], ["Fallo", "bad"]], brokenLabel: "Dañada",
+    options: [
+      { id: "lucky", group: "scroll", label: "Pergamino de runas afortunadas", item: () => 5823, saves: 1, keeps: 2 },
+      { id: "premium", group: "scroll", label: "Pergamino prémium (+30 % de éxito, mitad de oro)", item: () => 9574, saves: 1, keeps: 2, half: [GOLD], bonus: 30 },
+      { id: "anvil", label: "Reparar con el yunque si se daña", item: () => 5811, fixes: 1 },
+    ],
+    note: "Con cualquiera de los pergaminos, la mitad de los fallos no gasta los materiales. El precio por tirada cuenta el gasto completo.",
+  },
+  tatuajes: {
+    menu: "Tatuajes", button: "Mejorar", empty: "Elige un tatuaje",
+    states: [["Éxito", "ok", "up"], ["Fallo gordo", "warn", "down"], ["Fallo", "bad"]],
+    options: [{ id: "protect", label: "Pergamino de guardado", item: () => 5815, saves: 1 }],
+  },
+  hadas: {
+    menu: "Hadas", button: "Mejorar", empty: "Elige un hada",
+    states: [["Éxito", "ok", "up"], ["Nivel fijado", "warn", "broken"], ["Fallo", "bad"]], brokenLabel: "Nivel fijado",
+    options: [
+      { id: "protect", label: "Pergamino protector de Hada", item: () => 13200, saves: 1 },
+      { id: "tool", label: "Herramienta de oro si se fija el nivel", item: () => 13202, fixes: 1 },
+    ],
+  },
+  crafteo: { menu: "Crafteo", empty: "Elige qué fabricar", craft: true, noFrostale: true, options: [], states: [] },
+};
+
+// Como replaceChildren, pero salta los huecos (null).
+const put = (box, ...children) => box.replaceChildren(...children.filter((c) => c != null));
+
+let data = null;
+async function loadData() {
+  if (data) return data;
+  const r = await fetch("datos/optimizacion.json");
+  if (!r.ok) throw new Error("No puedo leer los datos de optimización.");
+  data = await r.json();
+  return data;
+}
+
+// ---------------------------------------------------------------- cálculos
+// Comprando de la oferta más barata en adelante: el precio unitario de aquella con la que se llega a la cantidad.
+export function priceFor(offers, need) {
+  let total = 0;
+  for (const [i, o] of offers.entries()) {
+    total += o.amount;
+    if (total >= need) return { price: o.price, offers: i + 1, enough: true, total };
+  }
+  return { price: offers.at(-1)?.price ?? 0, offers: offers.length, enough: false, total };
+}
+
+// Porcentajes con el extra del evento o del pergamino: lo que gana el éxito lo pierden los demás.
+export function withBonus(chances, factor) {
+  const win = Math.min(100, chances[0] * factor);
+  const rest = 100 - chances[0];
+  return [win, ...chances.slice(1).map((c) => (rest ? c * (100 - win) / rest : 0))];
+}
+
+export function pickState(chances, random = Math.random()) {
+  let sum = 0;
+  for (let i = 0; i < chances.length; i++) {
+    sum += chances[i];
+    if (random * 100 < sum) return i;
+  }
+  return chances.length - 1;
+}
+
+const newState = () => ({ group: 0, subject: "", type: "", level: 0, broken: false, misses: 0, frostale: false, used: new Set(), event: false, eventPct: 50, mode: "one", target: 0, tries: 1, stats: {}, spent: {}, rolls: 0, points: null, message: "", tone: "" });
+
+// Tiradas sin éxito que llenan la barra de ese nivel; 0 si no tiene. Los eventos no la llenan antes.
+export const pityOf = (sim, levels, index) => (sim.pityFrom <= index && levels[index] ? Math.round(100 / levels[index].p[0]) : 0);
+
+// Una tirada: cambia el estado y devuelve qué ha salido, o null si no se puede tirar.
+export function roll(sim, levels, st, random = Math.random) {
+  const level = levels[st.level];
+  if (!level) return null;
+  const options = sim.options.filter((o) => st.used.has(o.id));
+  const spend = (v, q) => { st.spent[v] = (st.spent[v] || 0) + q; };
+  const fix = options.find((o) => o.fixes);
+  if (st.broken) {
+    if (!fix) return null;
+    spend(fix.item(st.level), 1);
+    st.broken = false;
+  }
+  const need = pityOf(sim, levels, st.level);
+  const sure = need > 0 && st.misses >= need;
+  const state = sure ? 0 : pickState(chancesOf(sim, level, st), random());
+  const { gold, items } = costOf(sim, level, st);
+  const kept = options.some((o) => o.keeps === state) && random() < 0.5; // el pergamino salva los materiales, no el oro
+  spend(GOLD, gold);
+  for (const { v, q, scroll } of items) if (scroll || !kept) spend(v, q);
+  const row = st.stats[st.level] ||= sim.states.map(() => 0);
+  row[state]++;
+  st.rolls++;
+  st.misses = need && state ? Math.min(need, st.misses + 1) : 0;
+  const saved = options.some((o) => o.saves === state);
+  const effect = saved ? "" : sim.states[state][2] || "";
+  if (effect === "up") st.level++;
+  else if (effect === "down") st.level = Math.max(0, st.level - 1);
+  else if (effect === "lost") { st.level = 0; st.misses = 0; }
+  else if (effect === "broken") {
+    if (fix?.fixes === state) spend(fix.item(st.level), 1);
+    else st.broken = true;
+  }
+  return { state, saved, effect, kept, sure };
+}
+
+function chancesOf(sim, level, st) {
+  const bonus = sim.options.find((o) => st.used.has(o.id) && o.bonus)?.bonus || 0;
+  return withBonus(level.p, (1 + (st.event ? st.eventPct : 0) / 100) * (1 + bonus / 100));
+}
+
+// Lo que gasta una tirada: oro y objetos, con los pergaminos elegidos. En Frostale, la mitad redondeando hacia arriba.
+export function costOf(sim, level, st) {
+  const options = sim.options.filter((o) => st.used.has(o.id));
+  const half = new Set(options.flatMap((o) => o.half || []));
+  const cut = (v, q) => {
+    const cost = half.has(v) ? q / 2 : q;
+    return st.frostale && !sim.noFrostale ? Math.ceil(cost / 2) : cost;
+  };
+  const items = (level.m[st.type] || level.m[0] || Object.values(level.m)[0]).map(([v, q]) => ({ v, q: cut(v, q) }));
+  for (const o of options) if (o.saves != null) items.push({ v: o.item(st.level), q: 1, scroll: true });
+  return { gold: cut(GOLD, level.oro), items };
+}
+
+// Éxito garantizado de un nivel: las tiradas que faltan (contando la segura) y lo que gasta cada una, siempre con pergamino.
+export function pityCost(sim, levels, index, st) {
+  const need = pityOf(sim, levels, index);
+  if (!need) return null;
+  const safe = sim.options.some((o) => st.used.has(o.id) && o.group === "scroll");
+  const used = safe ? st.used : new Set([...st.used, sim.pityScroll]);
+  const done = index === st.level ? Math.min(need, st.misses) : 0;
+  return { need, done, rolls: need - done + 1, ...costOf(sim, levels[index], { ...st, level: index, used }) };
+}
+
+// ---------------------------------------------------------------- ventana
+export class Optimizer {
+  constructor(view, root) {
+    this.view = view;
+    this.states = {};              // lo que hay puesto en cada simulador
+    this.prices = {};              // «servidor|objeto» → { p: precio } y, si es de NosBazar, t: cuándo, q: para cuántos, few: los que había si no bastaban
+    this.stock = {};               // «servidor|objeto» → los que se tienen
+    this.queue = [];               // precios pendientes de buscar; el primero es el que se está buscando
+    this.noOffers = new Set();     // los que no tenían ofertas la última vez
+    this.progress = [];
+    this.listRows = [];
+    this.listGroups = [];
+    this.discount = localStorage.getItem("gv.optimizar.descuento") === "1";
+    this.frostale = localStorage.getItem("gv.optimizar.frostale") === "1"; // vale para todos los simuladores
+    this.build(root);
+    this.ready = Promise.all([dbSetting("optimizar-precios"), dbSetting("optimizar-inventario")]).then(([prices, stock]) => {
+      // Antes se guardaba solo el número, y siempre era un precio puesto a mano.
+      this.prices = Object.fromEntries(Object.entries(prices || {}).map(([k, p]) => [k, typeof p === "number" ? { p } : p]));
+      this.stock = stock || {};
+    }).catch((e) => console.warn("No puedo leer los precios guardados:", e));
+  }
+
+  build(root) {
+    this.menu = el("div", { class: "op-menu card hidden", role: "menu" }, Object.entries(SIMS).map(([key, sim]) =>
+      el("button", { type: "button", class: "ghost", role: "menuitem", text: sim.menu, onclick: () => { this.toggleMenu(false); this.open(key); } })));
+    this.menuButton = el("button", { type: "button", class: "op-open", "aria-haspopup": "menu", "aria-expanded": "false", text: "⚒ Optimizar ▾", onclick: () => this.toggleMenu(this.menu.classList.contains("hidden")) });
+    const wrap = el("div", { class: "op-menu-wrap" }, this.menuButton, this.menu);
+    document.addEventListener("click", (e) => { if (!wrap.contains(e.target)) this.toggleMenu(false); });
+    wrap.addEventListener("keydown", (e) => { if (e.key === "Escape") { this.toggleMenu(false); this.menuButton.focus(); } });
+
+    const pane = (title, ...children) => {
+      const head = el("div", { class: "op-title", text: title });
+      const body = el("div", { class: "op-body" }, ...children);
+      return { box: el("section", { class: "op-pane" }, head, body), head, body };
+    };
+    this.main = pane("");
+    this.settings = el("div", { class: "op-settings" });
+    this.picker = pane("Seleccionar");
+    this.stats = pane("Estadísticas");
+
+    // Precios.
+    this.server = el("div", { class: "muted small" });
+    this.rowsBox = el("div", { class: "op-prices" });
+    this.reload = el("button", { type: "button", title: "Busca en NosBazar los precios de esta ventana y sustituye los que haya", text: "↻ Actualizar precios", onclick: () => this.updatePrices(this.windowPrices()) });
+    this.discountBox = el("input", { type: "checkbox", checked: this.discount, onchange: () => {
+      this.discount = this.discountBox.checked;
+      localStorage.setItem("gv.optimizar.descuento", this.discount ? "1" : "0");
+      this.render();
+    } });
+    this.triesLabel = el("span");
+    this.tries = el("input", { type: "number", min: "1", max: "99999", step: "1", oninput: () => this.triesChanged() });
+    this.tries.addEventListener("change", () => { this.tries.value = String(this.st.tries); });
+    this.oneLabel = el("span");
+    this.oneTotal = el("b");
+    this.allLabel = el("span");
+    this.allTotal = el("b");
+    this.missing = el("div", { class: "op-missing small" });
+    this.pricePane = pane("Precios", this.server,
+      el("label", { class: "op-check op-frostale", title: "Quita del coste los materiales que ya tienes" }, this.discountBox, el("b", { text: "Descontar lo que tengo" })),
+      this.rowsBox, this.progressBox(),
+      el("div", { class: "row" }, this.reload, el("button", { type: "button", text: "Todos los materiales", onclick: () => this.openMaterials() })),
+      el("label", { class: "op-tries" }, this.triesLabel, this.tries),
+      el("div", { class: "op-total" }, this.oneLabel, this.oneTotal),
+      el("div", { class: "op-total big" }, this.allLabel, this.allTotal), this.missing);
+
+    this.frostaleBox = el("input", { type: "checkbox", checked: this.frostale, onchange: () => {
+      this.frostale = this.frostaleBox.checked;
+      localStorage.setItem("gv.optimizar.frostale", this.frostale ? "1" : "0");
+      this.st.frostale = this.frostale;
+      this.render();
+    } });
+    this.frostaleRow = el("label", { class: "op-check op-frostale", title: "Oro y materiales a la mitad, redondeando hacia arriba" }, this.frostaleBox, el("b", { text: "Frostale" }), el("span", { class: "muted small", text: "Costes a la mitad" }));
+    this.server.after(this.frostaleRow);
+    this.pity = pane("Éxito garantizado");
+
+    this.title = el("b");
+    this.dialog = el("dialog", { class: "bz-dialog op-dialog card" },
+      el("div", { class: "av-head" }, this.title, el("span", { class: "spacer" }), el("button", { type: "button", text: "Cerrar", onclick: () => this.dialog.close() })),
+      el("div", { class: "op-layout" },
+        el("div", { class: "op-left" }, this.main.box, this.settings, this.picker.box, this.stats.box),
+        el("div", { class: "op-right" }, this.pricePane.box, this.pity.box)));
+
+    // Todos los materiales.
+    this.listServer = el("div", { class: "muted small" });
+    this.listFilter = el("input", { type: "search", placeholder: "Buscar en todas las secciones", "aria-label": "Buscar materiales por nombre en todas las secciones", oninput: () => this.filterMaterials() });
+    this.listTabs = el("div", { class: "av-tabs", role: "group", "aria-label": "Secciones" });
+    this.listBody = el("div", { class: "op-list-body" });
+    this.listDialog = el("dialog", { class: "bz-dialog op-dialog op-materials card", onclose: () => { if (this.dialog.open) this.render(); } },
+      el("div", { class: "av-head" }, el("b", { text: "⚒ Materiales y precios" }), el("span", { class: "spacer" }), el("button", { type: "button", text: "Cerrar", onclick: () => this.listDialog.close() })),
+      this.listServer,
+      el("div", { class: "row" }, this.listFilter, el("button", { type: "button", class: "primary", title: "Busca todos en NosBazar y sustituye los precios que haya", text: "↻ Actualizar todos", onclick: () => this.updatePrices(this.listGroups.flatMap((g) => g.sellable)) })),
+      this.progressBox(), this.listTabs, this.listBody);
+    root.append(el("button", { type: "button", class: "op-open", text: "Materiales y precios", onclick: () => this.openMaterials() }), wrap, this.dialog, this.listDialog);
+  }
+
+  toggleMenu(open) {
+    this.menu.classList.toggle("hidden", !open);
+    this.menuButton.setAttribute("aria-expanded", String(open));
+  }
+
+  get sim() { return SIMS[this.key]; }
+  get st() { return this.states[this.key]; }
+  get levels() { return this.sim.craft ? [] : data[this.key].niveles; }
+  get level() { return this.levels[this.st.level]; } // sin nivel: ya está al máximo
+  get serverId() { return Number(this.view.f.server.value); }
+
+  async prepare() {
+    try {
+      await Promise.all([loadData(), loadItems([]), this.ready]); // los nombres e iconos salen de los datos de la app
+      return true;
+    } catch (e) {
+      this.view.setStatus(e.message);
+      return false;
+    }
+  }
+
+  async open(key) {
+    if (!await this.prepare()) return;
+    this.key = key;
+    if (!this.states[key]) {
+      const st = this.states[key] = newState();
+      if (key === "crafteo") st.tier = 80;
+      else st.type = data[key].grupos?.[0][1] || "0";
+      if (key === "perfeccion") st.points = PERFECTION_STATS.map(() => 0);
+      st.target = this.levels.length;
+    }
+    this.st.frostale = this.frostale;
+    this.frostaleRow.classList.toggle("hidden", !!this.sim.noFrostale);
+    this.pity.box.classList.toggle("hidden", !this.sim.pityFrom);
+    this.title.textContent = `⚒ ${this.sim.menu}`;
+    this.main.head.textContent = this.sim.menu;
+    this.settings.classList.toggle("hidden", !!this.sim.craft);
+    this.stats.box.classList.toggle("hidden", !!this.sim.craft);
+    this.tries.value = String(this.st.tries);
+    this.rowsKey = "";
+    this.renderSettings();
+    this.renderPicker();
+    this.render();
+    if (!this.dialog.open) this.dialog.showModal();
+  }
+
+  render() {
+    this.renderMain();
+    if (!this.sim.craft) { this.renderLevel(); this.renderStats(); }
+    this.renderPrices();
+  }
+
+  // ---- lo que pide ahora mismo una tirada (o una pieza)
+  cost() {
+    if (this.sim.craft) {
+      const recipe = data.crafteo.find((r) => r.v === this.st.subject);
+      return recipe ? { gold: 0, items: recipe.m.map(([v, q]) => ({ v, q })) } : null;
+    }
+    return this.level ? costOf(this.sim, this.level, this.st) : null;
+  }
+
+  subjectName() {
+    const { subject } = this.st;
+    return typeof subject === "number" ? itemInfo(subject).n : subject;
+  }
+
+  // Los tatuajes son habilidades: van por nombre y con su icono en los datos.
+  subjectIcon() {
+    const { subject } = this.st;
+    if (typeof subject === "number") return iconEl(itemInfo(subject).i);
+    const tattoo = subject && data[this.key].grupos.flatMap(([, , list]) => list).find(([name]) => name === subject);
+    return tattoo ? iconEl(tattoo[1]) : null;
+  }
+
+  renderMain() {
+    const { sim, st } = this;
+    const cost = this.cost();
+    const slot = (icon) => el("span", { class: "op-slot" }, icon);
+    const max = this.levels.length;
+    const name = this.subjectName() || sim.empty;
+    const recipe = sim.craft && data.crafteo.find((r) => r.v === st.subject);
+    const need = this.level ? pityOf(sim, this.levels, st.level) : 0;
+    const sure = need > 0 && st.misses >= need;
+    const chances = sim.craft || !this.level ? null : sure ? sim.states.map((_, i) => (i ? 0 : 100)) : chancesOf(sim, this.level, st);
+    const pct = (n) => `${fmt.format(Math.round(n * 100) / 100)} %`;
+    put(this.main.body,
+      el("div", { class: "op-top" },
+        slot(this.subjectIcon()),
+        el("div", {}, sim.states.map(([label, tone], i) => el("div", { class: `op-${tone}`, text: `${label}: ${chances ? pct(chances[i]) : "-"}` })),
+          recipe ? [el("div", { class: "op-ok", text: `Nivel de héroe ${recipe.heroe}` }), el("div", { class: "muted", text: recipe.clase || "Todas las clases" })] : null)),
+      el("div", { class: "op-name", text: sim.craft ? name : `${name}${st.level ? ` +${st.level}` : ""}${st.level >= max ? " (máximo)" : ""}${st.broken ? ` · ${sim.brokenLabel}` : ""}` }),
+      need ? el("div", { class: "op-pity" }, el("progress", { max: String(need), value: String(st.misses), "aria-label": "Barra de éxito garantizado" }),
+        el("div", { class: sure ? "op-ok small" : "muted small", text: sure ? "Barra llena: la próxima tirada sale segura" : `Éxito garantizado: ${pct(st.misses / need * 100)} · ${need - st.misses === 1 ? "falta 1 fallo" : `faltan ${fmt.format(need - st.misses)} fallos`}` })) : null,
+      cost ? el("div", { class: "op-plus", text: "+", "aria-hidden": "true" }) : null,
+      cost ? el("div", { class: "op-mats" },
+        cost.gold ? this.material(GOLD, cost.gold, "Oro") : null,
+        cost.items.map(({ v, q }) => this.material(v, q))) : null,
+      sim.craft ? null : el("div", { class: "op-go" }, el("button", { type: "button", class: "op-button", disabled: !this.level, text: sim.button, onclick: () => this.run() })),
+      el("div", { class: `op-message ${st.tone ? `op-${st.tone}` : ""}`, role: "status", text: st.message }),
+      st.points ? el("div", { class: "op-points" }, PERFECTION_STATS.map(([label], i) => el("div", {}, el("span", { class: "muted", text: label }), el("b", { text: `+${st.points[i]}` })))) : null,
+      sim.note ? el("div", { class: "muted small", text: sim.note }) : null);
+  }
+
+  material(v, q, unit = "") {
+    const { n, i } = itemInfo(v);
+    return el("div", { class: "op-mat", title: n }, el("span", { class: "op-slot" }, iconEl(i)), el("span", { class: "op-mat-name", text: n }), el("b", { text: `${fmt.format(q)}${unit ? ` ${unit.toLowerCase()}` : ""}` }));
+  }
+
+  // ---- ajustes
+  renderSettings() {
+    const { sim, st } = this;
+    if (sim.craft) return;
+    const max = this.levels.length;
+    const number = (value, min, top, onchange) => {
+      const input = el("input", { type: "number", min: String(min), max: String(top), step: "1", value: String(value) });
+      input.addEventListener("change", () => {
+        const n = Math.min(top, Math.max(min, Math.round(Number(input.value)) || 0));
+        input.value = String(n);
+        onchange(n);
+      });
+      return input;
+    };
+    const mode = (value, ...children) => el("label", { class: "op-check" },
+      el("input", { type: "radio", name: "op-mode", checked: st.mode === value, onchange: () => { st.mode = value; } }), ...children);
+    this.levelInput = number(st.level, 0, max, (n) => { st.level = n; st.broken = false; st.misses = 0; this.resetPoints(); this.say(""); this.render(); });
+    this.brokenBox = sim.brokenLabel ? el("input", { type: "checkbox", onchange: () => { st.broken = this.brokenBox.checked; this.render(); } }) : null;
+    this.manyLabel = el("span");
+    this.targetInput = number(st.target, 1, max, (n) => { st.target = n; });
+    const boxes = {};
+    const optionRow = (o) => {
+      boxes[o.id] = el("input", { type: "checkbox", checked: st.used.has(o.id), onchange: (e) => {
+        if (e.target.checked) {
+          st.used.add(o.id);
+          // Solo cabe un pergamino a la vez.
+          for (const other of sim.options) if (o.group && other !== o && other.group === o.group) { st.used.delete(other.id); boxes[other.id].checked = false; }
+        } else st.used.delete(o.id);
+        this.render();
+      } });
+      return el("label", { class: "op-check" }, boxes[o.id], el("span", { text: o.label }));
+    };
+    const column = (title, ...children) => el("div", {}, el("b", { text: title }), ...children);
+    put(this.settings,
+      column("Ajustes", el("label", { class: "op-check" }, "Nivel +", this.levelInput),
+        this.brokenBox ? el("label", { class: "op-check" }, this.brokenBox, sim.brokenLabel) : null),
+      column("Al pulsar el botón", mode("one", "1 tirada"), mode("many", this.manyLabel), mode("until", "Hasta alcanzar +", this.targetInput)),
+      sim.options.length ? column("Usar objeto", ...sim.options.map(optionRow)) : null,
+      column("Evento", el("label", { class: "op-check" }, el("input", { type: "checkbox", checked: st.event, onchange: (e) => { st.event = e.target.checked; this.render(); } }),
+        "+", number(st.eventPct, 0, 500, (n) => { st.eventPct = n; this.render(); }), "% de éxito")));
+  }
+
+  renderLevel() {
+    this.levelInput.value = String(this.st.level);
+    if (this.brokenBox) this.brokenBox.checked = this.st.broken;
+    this.manyLabel.textContent = `Los intentos elegidos (${fmt.format(this.st.tries)})`;
+  }
+
+  // ---- elegir qué se mejora o se fabrica
+  renderPicker() {
+    const { st, sim } = this;
+    const choose = (subject, type) => { st.subject = subject; if (type) st.type = type; st.misses = 0; this.say(""); this.renderPicker(); this.render(); };
+    const cell = (entry, type) => {
+      const [v, n, i] = Array.isArray(entry) ? [entry[0], ...entry] : [entry, itemInfo(entry).n, itemInfo(entry).i];
+      return el("button", { type: "button", class: `op-cell${st.subject === v ? " on" : ""}`, title: n, "aria-label": n, "aria-pressed": String(st.subject === v), onclick: () => choose(v, type) }, iconEl(i));
+    };
+    const group = (name, cells) => el("div", { class: "op-group" }, el("div", { class: "muted small", text: name }), el("div", { class: "op-cells" }, cells));
+    if (sim.craft) {
+      const tiers = [80, 90, 99].map((t) => el("button", { type: "button", class: `av-tab${st.tier === t ? " on" : ""}`, "aria-pressed": String(st.tier === t), text: `C${t}`, onclick: () => { st.tier = t; this.renderPicker(); } }));
+      const list = data.crafteo.filter((r) => r.nivel === st.tier);
+      const kinds = [...new Set(list.map((r) => r.tipo))];
+      const item = (r) => el("button", { type: "button", class: `op-item${st.subject === r.v ? " on" : ""}`, "aria-pressed": String(st.subject === r.v), onclick: () => choose(r.v) },
+        iconEl(itemInfo(r.v).i), el("span", {}, el("span", { text: itemInfo(r.v).n }), el("span", { class: "muted small", text: `C${r.heroe}${r.clase ? ` · ${r.clase}` : ""}` })));
+      this.picker.body.replaceChildren(el("div", { class: "av-tabs" }, tiers),
+        ...kinds.map((k) => el("div", { class: "op-group" }, el("div", { class: "muted small", text: k }), el("div", { class: "op-items" }, list.filter((r) => r.tipo === k).map(item)))));
+      return;
+    }
+    this.picker.body.replaceChildren(...data[this.key].grupos.map(([name, type, list]) => group(name, list.map((entry) => cell(entry, type)))));
+  }
+
+  // ---- simular
+  say(text, tone = "") {
+    this.st.message = text;
+    this.st.tone = tone;
+  }
+
+  resetPoints() {
+    if (this.st.points) this.st.points = PERFECTION_STATS.map(() => 0);
+  }
+
+  // Cada nivel de perfección da puntos a una característica al azar: 1 hasta el 60, 2 hasta el 80 y de 3 a 5 después.
+  addPoints(level) {
+    const { points } = this.st;
+    const bag = PERFECTION_STATS.flatMap(([, weight], i) => (points[i] < 50 ? Array(weight).fill(i) : []));
+    if (bag.length) points[bag[Math.floor(Math.random() * bag.length)]] += level > 80 ? 3 + Math.floor(Math.random() * 3) : level > 60 ? 2 : 1;
+  }
+
+  run() {
+    const { sim, st, levels } = this;
+    if (!st.subject) { this.say(`${sim.empty} abajo, en «Seleccionar».`, "warn"); this.renderMain(); return; }
+    const times = st.mode === "one" ? 1 : st.mode === "many" ? st.tries : MAX_ROLLS;
+    if (st.mode === "until" && st.target <= st.level) { this.say(`Ya está en +${st.level}: elige un nivel mayor en «Hasta alcanzar».`, "warn"); this.renderMain(); return; }
+    const counts = sim.states.map(() => 0);
+    let last = null;
+    let done = 0;
+    while (done < times && levels[st.level] && !(st.mode === "until" && st.level >= st.target)) {
+      const result = roll(sim, levels, st);
+      if (!result) break;
+      last = result;
+      done++;
+      counts[result.state]++;
+      if (result.effect === "up" && st.points) this.addPoints(st.level);
+      if (st.broken || result.effect === "lost") break;
+    }
+    if (!last) this.say(`${sim.brokenLabel}: marca el objeto que lo repara o quita la casilla para seguir.`, "warn");
+    else if (done === 1) {
+      const [label, tone] = sim.states[last.state];
+      this.say(`${last.sure ? "Éxito garantizado" : label}${last.effect === "up" ? `: ahora está a +${st.level}` : last.saved ? ": el pergamino lo ha evitado" : last.effect === "lost" ? ": el objeto se ha destruido" : last.effect === "down" ? `: baja a +${st.level}` : ""}${last.kept ? ". Los materiales no se han gastado" : ""}.`, tone);
+    } else {
+      const summary = sim.states.map(([label], i) => (counts[i] ? `${label}: ${fmt.format(counts[i])}` : "")).filter(Boolean).join(" · ");
+      this.say(`${fmt.format(done)} tiradas. ${summary}.${last.effect === "lost" ? " El objeto se ha destruido." : ""}`, last.effect === "lost" || st.broken ? "warn" : "ok");
+    }
+    this.render();
+  }
+
+  renderStats() {
+    const { sim, st, levels } = this;
+    const cells = (list) => list.map((n) => el("td", { text: fmt.format(n) }));
+    const totals = sim.states.map((_, i) => Object.values(st.stats).reduce((n, row) => n + row[i], 0));
+    // Con muchos niveles (perfección) solo se enseñan los que se han intentado.
+    const rows = levels.map((_, i) => i).filter((i) => levels.length <= 21 || st.stats[i]);
+    let total = 0;
+    let unknown = false;
+    for (const [v, q] of Object.entries(st.spent)) {
+      const price = this.price(Number(v));
+      if (price == null) unknown = true;
+      else total += price * q;
+    }
+    this.stats.body.replaceChildren(
+      el("div", { class: "op-stats" }, el("table", {},
+        el("thead", {}, el("tr", {}, el("th", { text: "Nivel" }), sim.states.map(([label, tone]) => el("th", { class: `op-${tone}`, text: label })))),
+        el("tbody", {}, rows.map((i) => el("tr", {}, el("th", { text: `+${i + 1}` }), cells(st.stats[i] || sim.states.map(() => 0)))),
+          el("tr", { class: "op-sum" }, el("th", { text: "Total" }), cells(totals))))),
+      el("div", { class: "row" }, el("span", { class: "grow small", text: `Gastado en la simulación: ${fmt.format(Math.round(total))} de oro en ${fmt.format(st.rolls)} ${st.rolls === 1 ? "tirada" : "tiradas"}${unknown ? " (sin contar lo que no tiene precio)" : ""}${this.discount ? ". Aquí no se descuenta lo que tienes" : ""}` }),
+        el("button", { type: "button", text: "Reiniciar", onclick: () => { Object.assign(st, { stats: {}, spent: {}, rolls: 0, level: 0, broken: false, misses: 0 }); this.resetPoints(); this.say(""); this.render(); } })));
+  }
+
+  // ---- precios: uno por material y servidor, guardado hasta que se cambie a mano o se pida actualizarlo
+  priceKey(v) { return `${this.serverId}|${v}`; }
+
+  price(v) { return v === GOLD ? 1 : this.prices[this.priceKey(v)]?.p ?? null; }
+
+  setPrice(key, entry) {
+    if (entry) this.prices[key] = entry;
+    else delete this.prices[key];
+    dbSetting("optimizar-precios", this.prices).catch((e) => console.warn("No puedo guardar los precios:", e));
+  }
+
+  have(v) { return this.stock[this.priceKey(v)] || 0; }
+
+  setHave(v, n) {
+    if (n > 0) this.stock[this.priceKey(v)] = n;
+    else delete this.stock[this.priceKey(v)];
+    dbSetting("optimizar-inventario", this.stock).catch((e) => console.warn("No puedo guardar las cantidades:", e));
+  }
+
+  // Lo que hay que comprar de un material, quitando lo que ya se tiene si se ha marcado el descuento.
+  toBuy(v, q) { return this.discount ? Math.max(0, q - this.have(v)) : q; }
+
+  // Lo que cuestan varias tiradas iguales. unknown: materiales que hay que comprar y no tienen precio.
+  bill(cost, times = 1) {
+    let total = cost.gold * times;
+    let unknown = 0;
+    for (const { v, q } of cost.items) {
+      const buy = this.toBuy(v, q * times);
+      if (!buy) continue;
+      const price = this.price(v);
+      if (price == null) unknown++;
+      else total += price * buy;
+    }
+    return { total, unknown };
+  }
+
+  serverText() { return `Servidor: ${this.view.f.server.selectedOptions[0]?.textContent || "sin elegir"} (se cambia en «Búsquedas»)`; }
+
+  // Una fila con el precio y lo que se tiene de un material. quantity: para cuántas unidades se busca al actualizarlo.
+  priceRow(v, quantity, changed) {
+    const { n, i, unsellable } = itemInfo(v);
+    const input = el("input", { type: "text", inputmode: "decimal", autocomplete: "off", placeholder: "Sin precio", "aria-label": `Precio por unidad de ${n}` });
+    input.addEventListener("input", () => {
+      const price = parsePrice(input.value);
+      if (price >= 0) this.setPrice(this.priceKey(v), { p: price });
+      else if (!input.value.trim()) this.setPrice(this.priceKey(v), null);
+      this.noOffers.delete(this.priceKey(v));
+      changed();
+    });
+    const have = el("input", { type: "text", inputmode: "numeric", autocomplete: "off", placeholder: "0", "aria-label": `Cantidad que tienes de ${n}` });
+    have.addEventListener("input", () => {
+      const count = parsePrice(have.value);
+      if (count >= 0 || !have.value.trim()) this.setHave(v, Math.floor(count) || 0);
+      changed();
+    });
+    for (const box of [input, have]) box.addEventListener("blur", changed);
+    const need = el("span", { class: "muted small" });
+    const note = el("div", { class: "muted small op-price-note" });
+    const sum = el("b", { class: "bz-price" });
+    const reload = unsellable ? null : el("button", { type: "button", class: "ghost", title: "Actualizar con el precio de NosBazar", "aria-label": `Actualizar el precio de ${n} con NosBazar`, text: "↻", onclick: () => this.updatePrices([[v, quantity()]]) });
+    const box = el("div", { class: "op-price-row" }, iconEl(i),
+      el("div", { class: "grow" }, el("div", { text: n }), need,
+        el("div", { class: "op-price-edit" }, el("label", {}, "Precio", input), reload, el("label", {}, "Tengo", have), sum), note));
+    return { v, name: n, unsellable, box, input, have, need, note, sum };
+  }
+
+  fillRow(row) {
+    const key = this.priceKey(row.v);
+    const saved = this.prices[key];
+    // No se toca la casilla en la que se está escribiendo.
+    if (document.activeElement !== row.input) row.input.value = saved ? fmt.format(saved.p) : "";
+    if (document.activeElement !== row.have) row.have.value = this.have(row.v) ? fmt.format(this.have(row.v)) : "";
+    const when = saved?.t ? new Date(saved.t).toLocaleString("es", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+    row.note.textContent = this.queue.some((job) => job.key === key) ? "Buscando en NosBazar…"
+      : this.noOffers.has(key) ? `No hay ofertas en NosBazar${saved ? ": se mantiene el precio anterior" : ": escribe tú el precio"}`
+        : !saved ? (row.unsellable ? "No se vende en NosBazar: escribe tú el precio" : "") : !saved.t ? "Precio puesto por ti"
+          : `NosBazar, ${when}${saved.few ? `: solo había ${fmt.format(saved.few)} a la venta` : `, comprando ${fmt.format(saved.q)}`}`;
+  }
+
+  renderPrices() {
+    const cost = this.cost();
+    const items = cost?.items || [];
+    this.needs = new Map(items.map(({ v, q }) => [v, q]));
+    this.server.textContent = this.serverText();
+    // Las filas solo se rehacen si cambian los objetos: así no se pierde lo que se está escribiendo.
+    const rowsKey = `${this.key}|${this.serverId}|${items.map(({ v }) => v).join()}`;
+    if (rowsKey !== this.rowsKey) {
+      this.rowsKey = rowsKey;
+      this.rows = new Map(items.map(({ v }) => [v, this.priceRow(v, () => this.needs.get(v) || 1, () => { this.renderPrices(); this.renderStatsIfNeeded(); })]));
+      this.gold = el("div", { class: "op-price-row" });
+      this.rowsBox.replaceChildren(...(cost ? [this.gold] : [el("div", { class: "muted", text: this.sim.craft ? "Elige qué fabricar para ver su precio." : "Ya está al nivel máximo." })]), ...[...this.rows.values()].map((r) => r.box));
+    }
+    if (cost) {
+      this.gold.classList.toggle("hidden", !cost.gold);
+      this.gold.replaceChildren(iconEl(itemInfo(GOLD).i), el("div", { class: "grow", text: "Oro" }), el("b", { class: "bz-price", text: fmt.format(cost.gold) }));
+    }
+    for (const { v, q } of items) {
+      const row = this.rows.get(v);
+      this.fillRow(row);
+      const price = this.price(v);
+      row.sum.textContent = price != null ? fmt.format(Math.round(price * this.toBuy(v, q))) : "-";
+    }
+    this.reload.classList.toggle("hidden", !this.windowPrices().length);
+    this.renderTotals(cost);
+    this.renderPity();
+  }
+
+  renderTotals(cost = this.cost()) {
+    const { craft } = this.sim;
+    const n = this.st.tries;
+    const all = cost && this.bill(cost, n);
+    this.triesLabel.textContent = craft ? "Cantidad a fabricar" : "Cantidad de intentos";
+    this.oneLabel.textContent = craft ? "Una pieza" : "Una tirada";
+    const label = `${fmt.format(n)} ${craft ? (n === 1 ? "pieza" : "piezas") : n === 1 ? "tirada" : "tiradas"}`;
+    this.allLabel.textContent = label;
+    this.oneTotal.textContent = cost ? fmt.format(Math.round(this.bill(cost).total)) : "-";
+    this.allTotal.textContent = cost ? fmt.format(Math.round(all.total)) : "-";
+    this.missing.textContent = all?.unknown ? `Falta el precio de ${all.unknown} ${all.unknown === 1 ? "objeto" : "objetos"}: no ${all.unknown === 1 ? "está" : "están"} en el total.` : "";
+    for (const { v, q } of cost?.items || []) {
+      const buy = this.toBuy(v, q * n);
+      this.rows.get(v).need.textContent = `${fmt.format(q)} por ${craft ? "pieza" : "tirada"}${this.discount ? (buy ? ` · te faltan ${fmt.format(buy)} para ${label}` : ` · tienes de sobra para ${label}`) : ""}`;
+    }
+  }
+
+  // Las filas de la barra: qué cuesta asegurar cada nivel, aunque aún no se haya llegado a él.
+  pityRows() {
+    const { sim, st, levels } = this;
+    return sim.pityFrom ? levels.map((_, i) => i).filter((i) => i >= st.level && pityOf(sim, levels, i)).map((i) => ({ index: i, ...pityCost(sim, levels, i, st) })) : [];
+  }
+
+  renderPity() {
+    const { st } = this;
+    if (!this.sim.pityFrom) return;
+    const rows = this.pityRows();
+    const now = pityOf(this.sim, this.levels, st.level);
+    // Para poner la barra que ya se tenga en el juego. No se rehace mientras se escribe en ella.
+    if (this.missesKey !== `${st.level}|${now}` || !this.missesInput) {
+      this.missesKey = `${st.level}|${now}`;
+      this.missesInput = el("input", { type: "number", min: "0", max: String(now), step: "1", "aria-label": "Fallos acumulados", oninput: () => {
+        st.misses = Math.min(now, Math.max(0, Math.round(Number(this.missesInput.value)) || 0));
+        this.renderMain();
+        this.renderPity();
+      } });
+      this.missesInput.addEventListener("change", () => { this.missesInput.value = String(st.misses); });
+      this.pityHead = el("label", { class: `op-tries${now ? "" : " hidden"}` }, "Fallos que ya llevas", this.missesInput);
+      this.pityList = el("div", { class: "op-pity-list" });
+      this.pity.body.replaceChildren(this.pityHead, this.pityList,
+        el("div", { class: "muted small", text: "Es el gasto máximo: puede salir antes. Cuenta con pergamino de protección en todas las tiradas y no incluye los amuletos para quitar el nivel fijado." }));
+    }
+    if (document.activeElement !== this.missesInput) this.missesInput.value = String(st.misses);
+    this.pityList.replaceChildren(...(rows.length ? rows.map((r) => {
+      const { total, unknown } = this.bill(r, r.rolls);
+      return el("div", { class: "op-pity-row" },
+        el("div", { class: "op-total" }, el("span", { text: `+${r.index + 1}` }), el("b", { text: unknown ? "Falta algún precio" : fmt.format(Math.round(total)) })),
+        el("div", { class: "muted small", text: `${fmt.format(r.rolls - 1)} ${r.rolls === 2 ? "fallo" : "fallos"}${r.done ? " más" : ""} + la tirada segura${unknown ? "" : this.discount ? " · descontado lo que tienes" : ` · ${fmt.format(Math.round(total / r.rolls))} por tirada`}` }));
+    }) : [el("div", { class: "muted", text: "Ya está al nivel máximo." })]));
+  }
+
+  renderStatsIfNeeded() { if (!this.sim.craft) this.renderStats(); }
+
+  triesChanged() {
+    const n = Math.round(Number(this.tries.value));
+    this.st.tries = Math.min(99999, Math.max(1, n || 1));
+    this.renderTotals();
+    if (!this.sim.craft) this.renderLevel();
+  }
+
+  // ---- actualizar con NosBazar: solo cuando se pide, de uno en uno
+  // Lo de la ventana abierta: la tirada actual y, si lo hay, lo que falte para los éxitos garantizados.
+  windowPrices() {
+    const list = new Map(this.needs);
+    for (const { items } of this.pityRows()) for (const { v, q } of items) if (!this.needs.has(v)) list.set(v, Math.max(q, list.get(v) || 0));
+    return [...list].filter(([v]) => !itemInfo(v).unsellable);
+  }
+
+  // El aviso de cómo va, con su botón de parar; hay uno en cada ventana.
+  progressBox() {
+    const text = el("span", { class: "muted small grow", role: "status" });
+    const stop = el("button", { type: "button", class: "hidden", text: "Parar", onclick: () => this.stopUpdate() });
+    this.progress.push({ text, stop });
+    return el("div", { class: "row op-progress" }, text, stop);
+  }
+
+  tell(message) {
+    for (const { text, stop } of this.progress) {
+      text.textContent = message;
+      stop.classList.toggle("hidden", !this.queue.length);
+    }
+  }
+
+  stopUpdate() {
+    this.queue = [];
+    this.tell("Actualización parada. Los precios ya encontrados se han guardado.");
+    this.pricesChanged();
+  }
+
+  // Tras cambiar un precio desde fuera de las filas: se repasa lo que esté abierto.
+  pricesChanged() {
+    if (this.dialog.open) { this.renderPrices(); this.renderStatsIfNeeded(); }
+    if (this.listDialog.open) for (const row of this.listRows) this.fillRow(row);
+  }
+
+  updatePrices(list) {
+    const server = this.serverId;
+    if (!server) { this.tell("Espera a que se cargue la lista de servidores."); return; }
+    for (const [v, q] of list) {
+      const key = this.priceKey(v);
+      if (!this.queue.some((job) => job.key === key)) this.queue.push({ key, server, v, q });
+    }
+    this.pricesChanged();
+    if (!this.updating) this.work();
+  }
+
+  async work() {
+    this.updating = true;
+    let done = 0;
+    let message = "";
+    try {
+      while (this.queue.length) {
+        const job = this.queue[0];
+        const found = await this.findPrice(job, `${done + 1} de ${done + this.queue.length}`);
+        if (this.queue[0] !== job) { done = 0; continue; } // se ha parado mientras se buscaba
+        this.queue.shift();
+        done++;
+        if (found.offers) {
+          this.noOffers.delete(job.key);
+          this.setPrice(job.key, { p: found.price, t: Date.now(), q: job.q, ...(found.enough ? {} : { few: found.total }) });
+        } else this.noOffers.add(job.key);
+        if (!this.queue.length) message = `${done === 1 ? "Precio actualizado" : `${fmt.format(done)} precios actualizados`}.`;
+        this.pricesChanged();
+      }
+      if (message) this.tell(message);
+    } catch (e) {
+      this.queue = [];
+      this.tell(`${e.message} Los precios ya encontrados se han guardado: vuelve a pulsar «Actualizar» para seguir.`);
+      this.pricesChanged();
+    } finally {
+      this.updating = false;
+    }
+  }
+
+  // El precio de la oferta con la que se llega a la cantidad, comprando de la más barata en adelante.
+  async findPrice(job, step) {
+    const offers = [];
+    for (let index = 0; index < MAX_PAGES; index++) {
+      while (this.queue[0] === job && this.view.busy) {
+        this.tell("Los precios se buscan al acabar la búsqueda en curso.");
+        await sleep(1000);
+      }
+      if (this.queue[0] !== job) return null;
+      this.tell(`Buscando en NosBazar: ${itemInfo(job.v).n} (${step})…`);
+      const { items } = await apiSearch({ server: job.server, lang: "ES", filters: { index, category: 0, sub_category: 0, level: 0, rare: 0, upgrade: 0, order: 0, vnum: [job.v] } });
+      offers.push(...items.filter((it) => it.item_vnum === job.v).map((it) => ({ price: it.bazar_price, amount: it.amount })));
+      if (items.length < PAGE || priceFor(offers, job.q).enough) break;
+    }
+    return priceFor(offers.sort((a, b) => a.price - b.price), job.q);
+  }
+
+  // ---- todos los materiales
+  // Cada uno sale una vez, en el primer apartado que lo usa, con lo máximo que pide una sola tirada (o pieza).
+  materials() {
+    const extras = "Pergaminos y otros objetos";
+    const gear = "Equipos";
+    const groups = new Map([...Object.values(SIMS).filter((s) => !s.craft).map((s) => s.menu), extras, gear, SIMS.crafteo.menu].map((name) => [name, []]));
+    const seen = new Map();
+    const add = (name, v, q) => {
+      const known = seen.get(v);
+      if (known) { known.q = Math.max(known.q, q); return; }
+      const entry = { v, q };
+      seen.set(v, entry);
+      groups.get(name).push(entry);
+    };
+    for (const [key, sim] of Object.entries(SIMS)) {
+      if (sim.craft) continue;
+      for (const [index, level] of data[key].niveles.entries()) {
+        for (const type of Object.keys(level.m)) {
+          for (const { v, q } of costOf(sim, level, { type, level: index, used: new Set(), frostale: this.frostale }).items) add(sim.menu, v, q);
+        }
+        for (const o of sim.options) add(extras, o.item(index), 1);
+      }
+    }
+    // Lo primero de cada receta es el arma, armadura o accesorio del que se parte.
+    for (const recipe of data.crafteo) for (const [index, [v, q]] of recipe.m.entries()) add(index ? SIMS.crafteo.menu : gear, v, q);
+    return groups;
+  }
+
+  async openMaterials() {
+    if (!await this.prepare()) return;
+    this.listServer.textContent = this.serverText();
+    this.listRows = [];
+    this.listGroups = [...this.materials()].map(([name, entries]) => {
+      const rows = entries.map(({ v, q }) => this.priceRow(v, () => q, () => this.fillRows()));
+      this.listRows.push(...rows);
+      const sellable = entries.filter((_, i) => !rows[i].unsellable).map(({ v, q }) => [v, q]);
+      const box = el("section", { class: "op-pane op-list-group" }, el("div", { class: "op-title", text: name }),
+        el("div", { class: "op-body" },
+          sellable.length ? el("button", { type: "button", text: `↻ Actualizar ${sellable.length === 1 ? "este" : `estos ${sellable.length}`}`, onclick: () => this.updatePrices(sellable) })
+            : el("div", { class: "muted small", text: "Estos materiales no se venden en NosBazar: escribe tú su precio." }),
+          el("div", { class: "op-list" }, rows.map((r) => r.box))));
+      const tab = el("button", { type: "button", class: "av-tab", onclick: () => { this.listTab = name; this.listFilter.value = ""; this.filterMaterials(); } },
+        el("span", { text: name }), el("span", { class: "av-tab-count", text: String(entries.length) }));
+      return { name, tab, box, rows, sellable };
+    });
+    this.listTab ||= this.listGroups[0].name;
+    this.listTabs.replaceChildren(...this.listGroups.map((g) => g.tab));
+    this.listBody.replaceChildren(...this.listGroups.map((g) => g.box));
+    this.filterMaterials();
+    this.fillRows();
+    if (!this.listDialog.open) this.listDialog.showModal();
+  }
+
+  fillRows() { for (const row of this.listRows) this.fillRow(row); }
+
+  // Se ve la sección elegida; al escribir en el filtro, lo que coincida de todas.
+  filterMaterials() {
+    const plain = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    const text = plain(this.listFilter.value.trim());
+    for (const { name, tab, box, rows } of this.listGroups) {
+      const on = !text && name === this.listTab;
+      tab.classList.toggle("on", on);
+      tab.setAttribute("aria-pressed", String(on));
+      let shown = 0;
+      for (const row of rows) {
+        const match = plain(row.name).includes(text);
+        row.box.classList.toggle("hidden", !match);
+        if (match) shown++;
+      }
+      box.classList.toggle("hidden", text ? !shown : !on);
+    }
+  }
+}
+
+export { SIMS };

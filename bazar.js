@@ -465,7 +465,7 @@ async function loadItems(vnums) {
 
 function itemInfo(vnum) {
   const own = local.items[vnum];
-  return own ? { n: own[0], i: own[1] } : itemCache.get(String(vnum)) || { n: `#${vnum}`, i: 0 };
+  return own ? { n: own[0], i: own[1], unsellable: !!own[2] } : itemCache.get(String(vnum)) || { n: `#${vnum}`, i: 0 };
 }
 
 // ---------------------------------------------------------------- portatarjetas y perlas

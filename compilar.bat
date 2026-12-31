@@ -11,6 +11,7 @@ if not exist "%CSC%" set CSC=%WINDIR%\Microsoft.NET\Framework\v4.0.30319\csc.exe
  /resource:bazar.js,web/bazar.js ^
  /resource:avisos.js,web/avisos.js ^
  /resource:actualizar.js,web/actualizar.js ^
+ /resource:optimizar.js,web/optimizar.js ^
  /resource:styles.css,web/styles.css ^
  /resource:sw.js,web/sw.js ^
  /resource:manifest.webmanifest,web/manifest.webmanifest ^
@@ -20,6 +21,7 @@ if not exist "%CSC%" set CSC=%WINDIR%\Microsoft.NET\Framework\v4.0.30319\csc.exe
  /resource:icons\icon-maskable-512.png,web/icons/icon-maskable-512.png ^
  /resource:datos\objetos.json,web/datos/objetos.json ^
  /resource:datos\iconos.png,web/datos/iconos.png ^
+ /resource:datos\optimizacion.json,web/datos/optimizacion.json ^
  /resource:exe\Version.cs,web/exe/Version.cs ^
  /resource:exe\repositorio.txt,actualizaciones/repositorio ^
  /resource:exe\clave-publica.xml,actualizaciones/clave ^

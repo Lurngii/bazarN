@@ -37,7 +37,9 @@ static class ExtraerDatos
                 ReadNames(latin.GetString(ReadText(Path.Combine(data, "NSlangData_ES.NOS"), "_code_es_monster.txt"))));
 
             Directory.CreateDirectory("datos");
-            List<int> icons = WriteIcons(Path.Combine(data, "NSipData.NOS"), new HashSet<int>(items.Values.Select(i => i.Value)), @"datos\iconos.png");
+            HashSet<int> wanted = new HashSet<int>(items.Values.Select(i => i.Value));
+            wanted.UnionWith(Enumerable.Range(6437, 34)); // los tatuajes (6437 a 6470), que son habilidades y no objetos
+            List<int> icons = WriteIcons(Path.Combine(data, "NSipData.NOS"), wanted, @"datos\iconos.png");
             int cols = Columns(icons.Count);
             StringBuilder json = new StringBuilder();
             json.Append("{\"cols\":" + cols + ",\"rows\":" + Rows(icons.Count) + ",\"icons\":[" + string.Join(",", icons) + "],\n\"items\":{");

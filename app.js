@@ -2,9 +2,11 @@
 import { BazarView } from "./bazar.js";
 import { Alerts } from "./avisos.js";
 import { Updates } from "./actualizar.js";
+import { Optimizer } from "./optimizar.js";
 
 const view = new BazarView(document.getElementById("bazarView"));
 view.show();
+new Optimizer(view, document.getElementById("optimizer"));
 new Alerts(view, document.getElementById("alerts"));
 new Updates(view, document.getElementById("updates"));
 

@@ -5,6 +5,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -48,8 +49,8 @@ static class Publicar
         string old = match.Groups[1].Value + "." + match.Groups[2].Value + "." + match.Groups[3].Value;
         string next = match.Groups[1].Value + "." + match.Groups[2].Value + "." + (int.Parse(match.Groups[3].Value) + 1);
 
-        // Si la versión se ha subido a mano y aún no se ha preparado para publicar, se propone esa misma.
-        string prepared = PreparedVersion();
+        // Si la versión del código aún no está publicada, se propone esa misma.
+        string prepared = PublishedVersion(repository) ?? PreparedVersion();
         bool pending = prepared != null && Version.Parse(old) > Version.Parse(prepared);
         if (pending) next = old;
 
@@ -118,6 +119,27 @@ static class Publicar
             if (line.StartsWith("- ")) text += (text == "" ? "" : " ") + line.Substring(2).Trim();
         }
         return text.Length > 180 ? text.Substring(0, 179).TrimEnd() + "…" : text;
+    }
+
+    // La última publicada en GitHub, o null si no hay ninguna o no hay conexión.
+    static string PublishedVersion(string repository)
+    {
+        try
+        {
+            ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072; // TLS 1.2
+            HttpWebRequest request = (HttpWebRequest)WebRequest.Create("https://github.com/" + repository + "/releases/latest/download/version.txt");
+            request.UserAgent = "Mecapoluto";
+            request.Timeout = request.ReadWriteTimeout = 15000;
+            using (WebResponse response = request.GetResponse())
+            using (StreamReader reader = new StreamReader(response.GetResponseStream()))
+            {
+                reader.ReadLine(); // la firma
+                string version = (reader.ReadLine() ?? "").Trim();
+                return Regex.IsMatch(version, @"^\d{1,4}\.\d{1,4}\.\d{1,4}$") ? version : null;
+            }
+        }
+        catch (WebException) { return null; }
+        catch (IOException) { return null; }
     }
 
     // La última que se preparó en la carpeta publicar, o null si no hay ninguna.

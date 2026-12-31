@@ -238,3 +238,12 @@ kbd {
 .up-button { display: flex; align-items: center; gap: 6px; padding: 6px 11px; border-color: var(--accent); color: var(--accent); font-weight: 700; line-height: 1.2; }
 .up-icon { font-size: 18px; }
 .bz-suggest-note { margin-left: auto; text-align: right; }
+.av-tabs { display: flex; flex: none; flex-wrap: wrap; gap: 6px; max-height: 116px; overflow-y: auto; }
+.av-tab { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; padding: 6px 12px; font-size: 13.5px; }
+.av-tab span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.av-tab.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 700; }
+.av-tab-count { color: var(--muted); font-size: 12px; font-weight: 400; }
+.av-tab-add { border-style: dashed; color: var(--muted); }
+.av-tab-tools button { padding: 4px 10px; font-size: 12.5px; }
+.av-tab-form input { flex: 1; min-width: 140px; }
+.av-in-tab { padding: 1px 8px; border: 1px solid var(--border-strong); border-radius: 999px; color: var(--muted); font-size: 12px; }

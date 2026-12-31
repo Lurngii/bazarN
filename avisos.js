@@ -2,7 +2,9 @@
 // Funcionan mientras la app esté abierta (también minimizada). Se guardan en IndexedDB, en este ordenador.
 import { LOCAL_APP, apiSearch, containedVnum, contentName, nameMatches, dbSetting, el, fillSelect, fmt, iconEl, itemInfo, loadItems, matchesLocal, sleep, vnumsOf } from "./bazar.js";
 
-const MAX_ALERTS = 10;
+const MAX_ALERTS = 30;            // entre todas las pestañas; se revisan de uno en uno
+const MAX_TABS = 20;
+const NEW_TAB = "nueva";          // opción «Nueva pestaña…» al crear un aviso
 const MAX_PAGES = 10;             // páginas por rareza en cada revisión, para no cargar a NosBazar
 const MAX_PAGES_CONTENT = 30;     // buscando un contenido concreto hay que mirar más: el bazar no filtra por él
 const MAX_HITS = 200;             // coincidencias que se guardan de cada aviso
@@ -121,7 +123,8 @@ export class Alerts {
   constructor(view, root) {
     this.view = view;
     this.list = [];
-    this.settings = { sound: "bell", volume: 70, soundName: "" };
+    this.tabs = [];        // pestañas del usuario: { id, name }. Cada aviso guarda en «tab» la suya, o nada
+    this.settings = { sound: "bell", volume: 70, soundName: "", tab: "" }; // tab: la pestaña abierta («» es Todos)
     this.ready = false;
     this.leader = false;   // solo una ventana hace las búsquedas
     this.desktop = false;  // abierta desde el .exe: Windows avisa a través de él
@@ -150,6 +153,7 @@ export class Alerts {
   async load() {
     try {
       this.list = (await dbSetting("avisos")) || [];
+      this.tabs = (await dbSetting("avisos-pestanas")) || [];
       this.settings = { ...this.settings, ...(await dbSetting("avisos-ajustes")) };
     } catch (e) {
       console.warn("No puedo leer los avisos:", e);
@@ -163,6 +167,90 @@ export class Alerts {
 
   saveSettings() {
     dbSetting("avisos-ajustes", this.settings).catch((e) => console.warn("No puedo guardar los ajustes:", e));
+  }
+
+  saveTabs() {
+    dbSetting("avisos-pestanas", this.tabs).catch((e) => console.warn("No puedo guardar las pestañas:", e));
+  }
+
+  // ---- pestañas
+  tabOf(a) { return this.tabs.find((t) => t.id === a.tab) || null; }
+
+  get tab() { return this.tabs.find((t) => t.id === this.settings.tab) || null; } // null: Todos
+
+  // Avisos de la pestaña abierta.
+  get shown() {
+    const { tab } = this;
+    return tab ? this.list.filter((a) => a.tab === tab.id) : this.list;
+  }
+
+  selectTab(id) {
+    this.settings.tab = id;
+    this.saveSettings();
+    this.closeTabForm();
+    this.render();
+    this.markRead();
+  }
+
+  // Por qué no vale ese nombre, o nada si vale.
+  tabNameError(name, own = null) {
+    if (!name) return "Escribe un nombre para la pestaña.";
+    const same = (other) => other.toLowerCase() === name.toLowerCase();
+    if (same("Todos") || this.tabs.some((t) => t !== own && same(t.name))) return `Ya hay una pestaña «${name}».`;
+    return !own && this.tabs.length >= MAX_TABS ? `Puedes tener hasta ${MAX_TABS} pestañas.` : "";
+  }
+
+  addTab(name) {
+    const tab = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name };
+    this.tabs.push(tab);
+    this.saveTabs();
+    return tab;
+  }
+
+  // El mismo recuadro sirve para crear una pestaña y para cambiarle el nombre.
+  openTabForm(tab = null) {
+    this.renaming = tab;
+    this.tabName.value = tab?.name || "";
+    this.tabSave.textContent = tab ? "Guardar" : "Crear";
+    this.tabError.textContent = "";
+    this.tabForm.classList.remove("hidden");
+    this.tabName.focus();
+    this.tabName.select();
+  }
+
+  closeTabForm() {
+    this.tabForm.classList.add("hidden");
+    this.askDeleteTab(false);
+  }
+
+  saveTabForm() {
+    const name = this.tabName.value.trim();
+    const error = this.tabNameError(name, this.renaming);
+    if (error) { this.tabError.textContent = error; this.tabName.focus(); return; }
+    if (this.renaming) {
+      this.renaming.name = name;
+      this.saveTabs();
+      this.closeTabForm();
+      this.render();
+    } else this.selectTab(this.addTab(name).id);
+  }
+
+  askDeleteTab(sure) {
+    this.tabDelete.dataset.sure = sure ? "1" : "";
+    this.tabDelete.textContent = sure ? "¿Borrar? Sus avisos pasan a Todos" : "Borrar pestaña";
+    this.tabDelete.classList.toggle("danger", sure);
+  }
+
+  // Borra la pestaña, no sus avisos: se quedan en Todos.
+  deleteTab() {
+    if (!this.tabDelete.dataset.sure) { this.askDeleteTab(true); return; }
+    const { tab } = this;
+    if (!tab) return;
+    for (const a of this.list) if (a.tab === tab.id) a.tab = "";
+    this.tabs = this.tabs.filter((t) => t !== tab);
+    this.save();
+    this.saveTabs();
+    this.selectTab("");
   }
 
   get unread() { return this.list.reduce((n, a) => n + a.unread, 0); }
@@ -267,7 +355,8 @@ export class Alerts {
       ? `${nameOf(first)}: el más barato está ${a.zone === "below" ? "por debajo de la franja" : a.mode === "range" ? "por encima de la franja" : "ya"} a ${fmt.format(first.bazar_price)}`
       : `${nameOf(first)} por ${fmt.format(first.bazar_price)} (${first.owner_name})${more}`;
     playSound(this.settings).catch((e) => console.warn("No puedo reproducir el sonido:", e));
-    this.system(a.name, text);
+    const tab = this.tabOf(a);
+    this.system(tab ? `${tab.name} · ${a.name}` : a.name, text);
   }
 
   async system(title, text) {
@@ -301,6 +390,15 @@ export class Alerts {
     this.bell = el("button", { type: "button", class: "av-bell", title: "Avisos", "aria-label": "Avisos", onclick: () => this.open() }, "🔔", this.badge);
 
     this.listBox = el("div", { class: "av-list" });
+    this.tabBar = el("div", { class: "av-tabs", role: "group", "aria-label": "Pestañas de avisos" });
+    this.tabRename = el("button", { type: "button", text: "Cambiar nombre", onclick: () => this.openTabForm(this.tab) });
+    this.tabDelete = el("button", { type: "button", text: "Borrar pestaña", onclick: () => this.deleteTab() });
+    this.tabTools = el("div", { class: "row av-tab-tools" }, this.tabRename, this.tabDelete);
+    this.tabName = el("input", { type: "text", maxlength: "30", placeholder: "Ej.: Intereses, Reventa…", "aria-label": "Nombre de la pestaña", autocomplete: "off" });
+    this.tabSave = el("button", { type: "submit", class: "primary" });
+    this.tabError = el("div", { class: "danger-text small", role: "alert" });
+    this.tabForm = el("form", { class: "av-tab-form hidden", onsubmit: (e) => { e.preventDefault(); this.saveTabForm(); } },
+      el("div", { class: "row" }, this.tabName, this.tabSave, el("button", { type: "button", text: "Cancelar", onclick: () => this.closeTabForm() })), this.tabError);
     this.note = el("div", { class: "muted small" });
 
     this.sound = el("select", { "aria-label": "Sonido", onchange: () => this.pickSound() });
@@ -312,11 +410,11 @@ export class Alerts {
     this.soundNote = el("div", { class: "muted small", role: "status" });
     this.permission = el("button", { type: "button", text: "Permitir notificaciones", onclick: async () => { await Notification.requestPermission(); this.render(); } });
 
-    this.dialog = el("dialog", { class: "bz-dialog av-dialog card", onclose: () => this.markRead() },
+    this.dialog = el("dialog", { class: "bz-dialog av-dialog card", onclose: () => { this.closeTabForm(); this.markRead(); } },
       el("div", { class: "av-head" }, el("b", { text: "🔔 Avisos" }), el("span", { class: "spacer" }),
         el("button", { type: "button", class: "primary", text: "Nuevo aviso", onclick: () => this.openEditor() }),
         el("button", { type: "button", text: "Cerrar", onclick: () => this.dialog.close() })),
-      this.note, this.listBox,
+      this.tabBar, this.tabForm, this.tabTools, this.note, this.listBox,
       el("div", { class: "av-sound" },
         el("b", { text: "Sonido" }),
         el("div", { class: "row" }, this.sound, this.fileButton, this.file, el("button", { type: "button", text: "Probar", onclick: () => this.test() })),
@@ -336,12 +434,16 @@ export class Alerts {
     this.formPriceToField = el("label", { class: "bz-field" }, el("span", { text: "Hasta (precio por unidad)" }), this.formPriceTo);
     this.formEvery = el("select");
     fillSelect(this.formEvery, INTERVALS, 10);
+    this.formTab = el("select", { onchange: () => this.formTabChanged() });
+    this.formTabName = el("input", { type: "text", maxlength: "30", placeholder: "Ej.: Intereses, Reventa…", autocomplete: "off" });
+    this.formTabNameField = el("label", { class: "bz-field" }, el("span", { text: "Nombre de la pestaña nueva" }), this.formTabName);
     this.formHint = el("div", { class: "muted small" });
     this.formError = el("div", { class: "danger-text small", role: "alert" });
     this.editor = el("dialog", { class: "bz-dialog card" },
       el("form", { onsubmit: (e) => { e.preventDefault(); this.saveEditor(); } },
         this.formTitle, this.formSearch,
         el("label", { class: "bz-field" }, el("span", { text: "Nombre" }), this.formName),
+        el("label", { class: "bz-field" }, el("span", { text: "Pestaña" }), this.formTab), this.formTabNameField,
         el("label", { class: "bz-field" }, el("span", { text: "Avisar cuando" }), this.formMode),
         this.formPriceField, this.formPriceToField, this.formHint,
         el("label", { class: "bz-field" }, el("span", { text: "Buscar cada" }), this.formEvery),
@@ -358,12 +460,32 @@ export class Alerts {
     this.markRead();
   }
 
+  // Da por vistos los de la pestaña abierta; los de las demás siguen contando.
   markRead() {
-    if (!this.unread || !this.leader) return;
-    for (const a of this.list) a.unread = 0;
+    const seen = this.shown.filter((a) => a.unread);
+    if (!seen.length || !this.leader) return;
+    for (const a of seen) a.unread = 0;
     this.save();
     this.renderBadge();
-    this.tellDesktop("", "", 0);
+    this.renderTabs();
+    this.tellDesktop("", "", this.unread);
+  }
+
+  renderTabs() {
+    const { tab } = this;
+    const focused = this.tabBar.contains(document.activeElement);
+    const button = (id, name, alerts) => {
+      const unread = alerts.reduce((n, a) => n + a.unread, 0);
+      const on = id === (tab?.id || "");
+      return el("button", { type: "button", class: `av-tab${on ? " on" : ""}`, "aria-pressed": String(on), onclick: () => this.selectTab(id) },
+        el("span", { text: name }), el("span", { class: "av-tab-count", text: String(alerts.length) }),
+        unread ? el("span", { class: "av-new", text: `${unread} ${unread === 1 ? "nuevo" : "nuevos"}` }) : null);
+    };
+    this.tabBar.replaceChildren(button("", "Todos", this.list),
+      ...this.tabs.map((t) => button(t.id, t.name, this.list.filter((a) => a.tab === t.id))),
+      el("button", { type: "button", class: "av-tab av-tab-add", disabled: !this.leader, text: "＋ Nueva pestaña", onclick: () => this.openTabForm() }));
+    if (focused) this.tabBar.querySelector(".on").focus();
+    this.tabTools.classList.toggle("hidden", !tab || !this.leader);
   }
 
   renderBadge() {
@@ -381,7 +503,9 @@ export class Alerts {
       : this.list.length
         ? LOCAL_APP ? "Se revisan mientras la app esté abierta, aunque la minimices." : "Se revisan mientras esta página esté abierta."
         : "Todavía no hay avisos. Elige en «Búsquedas» y «Filtros» lo que te interesa y pulsa «Crear aviso».";
-    this.listBox.replaceChildren(...this.list.map((a) => this.renderAlert(a)));
+    if (this.leader && this.list.length && !this.shown.length) this.note.textContent = "Esta pestaña está vacía. Pulsa «Nuevo aviso», o «Editar» en un aviso que ya tengas para traerlo aquí.";
+    this.renderTabs();
+    this.listBox.replaceChildren(...this.shown.map((a) => this.renderAlert(a)));
     if (document.activeElement !== this.volume) this.volume.value = String(this.settings.volume);
     this.sound.value = this.settings.sound;
     this.fileButton.classList.toggle("hidden", this.settings.sound !== "custom");
@@ -397,7 +521,7 @@ export class Alerts {
             : "Pendiente de la primera búsqueda";
     const button = (text, onclick, attrs = {}) => el("button", { type: "button", text, disabled: !this.leader, onclick, ...attrs });
     return el("div", { class: `av-item${a.on ? "" : " off"}` },
-      el("div", { class: "av-item-name" }, el("b", { text: a.name }), a.unread ? el("span", { class: "av-new", text: `${a.unread} ${a.unread === 1 ? "nuevo" : "nuevos"}` }) : null),
+      el("div", { class: "av-item-name" }, el("b", { text: a.name }), !this.tab && this.tabOf(a) ? el("span", { class: "av-in-tab", text: this.tabOf(a).name }) : null, a.unread ? el("span", { class: "av-new", text: `${a.unread} ${a.unread === 1 ? "nuevo" : "nuevos"}` }) : null),
       el("div", { class: "muted small", text: [a.search.label, a.search.summary].filter(Boolean).join(" · ") }),
       el("div", { class: "small", text: `Avisa ${priceText(a)} · cada ${INTERVALS.find(([v]) => v === a.every)?.[1] || `${a.every} min`}` }),
       el("div", { class: `small ${a.error && a.on ? "danger-text" : "muted"}`, text: state }),
@@ -443,6 +567,10 @@ export class Alerts {
     this.formSearch.replaceChildren(el("div", { text: this.draft.label }),
       el("div", { class: "muted small", text: this.draft.summary || "Sin filtros de la página." }));
     this.formName.value = alert ? alert.name : this.draft.filters.sp?.name || this.draft.form.name.trim() || this.draft.label;
+    fillSelect(this.formTab, [["", "Sin pestaña (solo en Todos)"], ...this.tabs.map((t) => [t.id, t.name]), [NEW_TAB, "＋ Nueva pestaña…"]],
+      (alert ? this.tabOf(alert) : this.tab)?.id || "");
+    this.formTabName.value = "";
+    this.formTabChanged();
     this.formMode.value = alert?.mode || "any";
     this.formPrice.value = alert && alert.mode !== "any" ? fmt.format(alert.price) : "";
     this.formPriceTo.value = alert?.mode === "range" ? fmt.format(alert.priceTo) : "";
@@ -450,6 +578,12 @@ export class Alerts {
     this.formError.textContent = "";
     this.modeChanged();
     this.editor.showModal();
+  }
+
+  formTabChanged() {
+    const isNew = this.formTab.value === NEW_TAB;
+    this.formTabNameField.classList.toggle("hidden", !isNew);
+    if (isNew) this.formTabName.focus();
   }
 
   modeChanged() {
@@ -478,6 +612,13 @@ export class Alerts {
       this.formPriceTo.focus();
       return;
     }
+    let tab = this.formTab.value;
+    if (tab === NEW_TAB) {
+      const name = this.formTabName.value.trim();
+      const error = this.tabNameError(name);
+      if (error) { this.formError.textContent = error; this.formTabName.focus(); return; }
+      tab = this.addTab(name).id;
+    }
     const a = this.editing || { search: this.draft, on: true, version: 0, unread: 0, seen: {}, hits: [], count: 0 };
     // Con otra condición de precio se empieza de cero.
     if (a.mode !== mode || a.price !== price || (a.priceTo || 0) !== priceTo) {
@@ -485,7 +626,10 @@ export class Alerts {
     }
     a.name = this.formName.value.trim() || this.draft.label;
     a.every = Number(this.formEvery.value);
+    a.tab = tab;
     if (!this.editing) this.list.push(a);
+    // Se abre donde se vea el aviso recién guardado.
+    if (this.tab && this.tab.id !== tab) { this.settings.tab = tab; this.saveSettings(); }
     this.save();
     this.editor.close();
     this.open();

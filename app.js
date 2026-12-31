@@ -7,7 +7,7 @@ import { Changes } from "./cambios.js";
 
 const view = new BazarView(document.getElementById("bazarView"));
 view.show();
-new Optimizer(view, document.getElementById("optimizer"));
+new Optimizer(view, document.getElementById("optimizer"), document.getElementById("wheel"));
 new Alerts(view, document.getElementById("alerts"));
 new Updates(view, document.getElementById("updates"));
 

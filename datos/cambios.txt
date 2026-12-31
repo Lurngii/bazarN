@@ -1,3 +1,9 @@
+# 2.0.1
+- La NosRueda ya no está en el menú «Optimizar»: tiene su propio botón y su propia ventana.
+- Rueda nueva, más parecida a la del juego. Una luz salta de casilla en casilla y va frenando hasta pararse en el premio.
+- Los premios de la NosRueda se guardan en un inventario con iconos y cantidades. Los especiales llevan el borde dorado.
+- Sonido opcional en las tiradas. Viene apagado y se activa en los ajustes de la NosRueda.
+
 # 2.0.0
 - La app pasa a llamarse Mecapoluto y estrena icono, una mezcla de Mecacoloso y Poluto. Tus avisos, filtros y precios guardados se conservan.
 - Nuevo simulador de la NosRueda en el menú de optimización: la rueda gira de verdad y usa los premios y porcentajes del nivel 1 del juego.

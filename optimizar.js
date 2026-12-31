@@ -1,6 +1,7 @@
 // Optimizar: simuladores de mejora y recetas de fabricación, con lo que cuesta cada tirada según NosBazar.
-// Los porcentajes y materiales están en datos/optimizacion.json (origen: nosapki.com; las hadas y las conchas, nostar.fr).
-import { apiSearch, dbSetting, el, fmt, iconEl, itemInfo, loadItems, sleep } from "./bazar.js";
+// Los porcentajes y materiales están en datos/optimizacion.json (origen: nosapki.com; las hadas, las conchas y la apuesta, nostar.fr).
+// El reparto de opciones del equipo de héroe es el de NosCore (GitHub), ajustado con unos 5.000 anuncios reales.
+import { GRADE_COLORS, RARE_COLORS, RARE_NAMES, apiSearch, dbSetting, el, fmt, gradeIndex, iconEl, itemInfo, loadItems, shellText, sleep } from "./bazar.js";
 import { parsePrice } from "./avisos.js";
 
 const GOLD = 1046;
@@ -77,6 +78,30 @@ const SIMS = {
       { id: "protect", label: "Pergamino protector de Hada", item: () => 13200, saves: 1 },
       { id: "tool", label: "Herramienta de oro si se fija el nivel", item: () => 13202, fixes: 1 },
     ],
+  },
+  apuesta: {
+    menu: "Apuesta de calidad", button: "Apostar", empty: "Elige un arma o una armadura", bet: true,
+    states: [["Éxito", "ok", "bet"], ["Fallo", "bad", "lost"]],
+    // for: en qué equipo se puede usar. uses: apuestas que aguanta. onFail: solo se gasta al fallar. raises: sube una rareza.
+    // better: solo cambia la rareza si mejora. reroll: vuelve a sortear las opciones de concha.
+    options: [
+      { id: "random", for: "heroe", group: "scroll", label: "Pergamino bendito aleatorio (+10 %)", item: () => 13789, saves: 1, bonus: 10, onFail: true, reroll: true },
+      { id: "static", for: "heroe", group: "scroll", label: "Pergamino bendito estático (+10 %)", item: () => 13814, saves: 1, bonus: 10, onFail: true },
+      { id: "sureRandom", for: "heroe", group: "scroll", label: "Pergamino garantizado aleatorio", item: () => 13802, saves: 1, sure: true, reroll: true },
+      { id: "sureStatic", for: "heroe", group: "scroll", label: "Pergamino garantizado estático", item: () => 13839, saves: 1, sure: true },
+      { id: "amuletRandom", for: "heroe", group: "scroll", label: "Amuleto bendito aleatorio (+10 %, 3 usos)", item: () => 4262, saves: 1, bonus: 10, uses: 3, reroll: true },
+      { id: "amuletStatic", for: "heroe", group: "scroll", label: "Amuleto bendito estático (+10 %, 3 usos)", item: () => 4264, saves: 1, bonus: 10, uses: 3 },
+      { id: "cursed", for: "heroe", group: "scroll", label: "Amuleto maldito del Fernon (solo protege)", item: () => 4574, saves: 1 },
+      { id: "raiseRandom", for: "heroe", group: "scroll", label: "Aumento de rareza aleatorio (+1 seguro)", item: () => 4261, saves: 1, sure: true, raises: true, reroll: true },
+      { id: "raiseStatic", for: "heroe", group: "scroll", label: "Aumento de rareza de bronce, estático (+1 seguro)", item: () => 4263, saves: 1, sure: true, raises: true },
+      { id: "scroll", for: "normal", group: "scroll", label: "Pergamino de protección (nunca baja)", item: () => 1218, saves: 1, better: true },
+      { id: "blessed", for: "normal", group: "scroll", label: "Amuleto bendito (+10 %, 3 usos)", item: () => 282, saves: 1, bonus: 10, uses: 3 },
+      { id: "protect", for: "normal", group: "scroll", label: "Amuleto de la protección (3 usos)", item: () => 283, saves: 1, uses: 3 },
+      { id: "guardWeapon", for: "normal-w", group: "scroll", label: "Protección de apuestas, arma (3 usos)", item: () => 257, saves: 1, uses: 3, onFail: true },
+      { id: "guardArmor", for: "normal-a", group: "scroll", label: "Protección de apuestas, equipamiento (3 usos)", item: () => 258, saves: 1, uses: 3, onFail: true },
+      { id: "raise", for: "normal", group: "scroll", label: "Aumento de rareza (+1 seguro)", item: () => 259, saves: 1, sure: true, raises: true },
+    ],
+    note: "Al acertar sale una rareza al azar, que puede ser menor que la que tenías. Sin protección, un fallo destruye el equipo. Los objetos aleatorios vuelven a sortear las opciones de concha en cada éxito; los estáticos las conservan. Los pergaminos benditos solo se gastan al fallar: el precio por tirada los cuenta siempre. El juego no publica los porcentajes: son estimaciones de la comunidad.",
   },
   crafteo: { menu: "Crafteo", empty: "Elige qué fabricar", craft: true, noFrostale: true, options: [], states: [] },
 };
@@ -211,6 +236,40 @@ export function shellOrder(type, level) {
 
 const openWeights = (level, st) => gradeWeights(level.w, st.type).map((w, i) => (st.shell.filter((g) => g === GRADES[i]).length < 2 ? w : 0));
 
+// ---- apuesta: los porcentajes de la tabla elegida y con qué probabilidad sale cada rareza (de la 1 en adelante) si hay éxito
+export function betLevels({ niveles, reparto }, st) {
+  const hero = st.type.startsWith("heroe");
+  const dist = reparto[st.table][hero ? "heroe" : "normal"];
+  return niveles.slice(0, dist.length).map((level) => ({ ...level, p: st.table === "viejo" ? level.viejo : level.p, dist }));
+}
+
+const usable = (o, type) => !o.for || type.startsWith(o.for);
+
+// Las opciones de concha con las que sale un equipo de héroe de esa rareza: primero el tipo de concha y luego cada hueco,
+// sin repetir opción dentro del mismo nivel. El nivel (1 a 12) es el rango de la opción; en las armaduras se le suman 12.
+export function rollShells(tables, rarity, armor, random = Math.random) {
+  if (rarity < 1) return { kind: "", shells: [] };
+  const pick = (list, weight) => {
+    let left = random() * list.reduce((n, x) => n + weight(x), 0);
+    return list.find((x) => (left -= weight(x)) < 0) || list.at(-1);
+  };
+  const [kind] = pick(tables.tipos, ([, w]) => w);
+  const i = rarity - 1;
+  const sure = (list) => list.map((level) => [level, 1]);
+  const slots = kind === "Perfecta" ? [...sure(tables.perfecta[i]), ...tables.extraPerfecta[i].map((level) => [level, 0.5])]
+    : [...sure(tables.normal[i]), ...(kind === "Especial" ? [[tables.especial[i], 1]] : kind === "PvP" ? tables.pvp[i].map((level) => [level, level === 10 && !armor ? 0.8 : 1]) : [])];
+  const shells = [];
+  for (const [level, chance] of slots) {
+    if (chance < 1 && random() >= chance) continue;
+    const grade = level + (armor ? 12 : 0);
+    const free = tables.opciones[armor ? "a" : "w"][level].filter(([vnum]) => !shells.some((s) => s.vnum === vnum && s.grade === grade));
+    if (!free.length) continue;
+    const [vnum, min, max] = pick(free, ([, , , w]) => w);
+    shells.push({ vnum, grade, value: min + Math.floor(random() * (max - min + 1)), upgrade: 0 });
+  }
+  return { kind, shells: shells.sort((a, b) => a.grade - b.grade) };
+}
+
 export function pickState(chances, random = Math.random()) {
   let sum = 0;
   for (let i = 0; i < chances.length; i++) {
@@ -220,7 +279,7 @@ export function pickState(chances, random = Math.random()) {
   return chances.length - 1;
 }
 
-const newState = () => ({ group: 0, subject: "", type: "", level: 0, broken: false, misses: 0, frostale: false, used: new Set(), event: false, eventPct: 50, mode: "one", target: 0, tries: 1, stats: {}, spent: {}, rolls: 0, points: null, message: "", tone: "" });
+const newState = () => ({ group: 0, subject: "", type: "", level: 0, broken: false, misses: 0, frostale: false, used: new Set(), event: false, eventPct: 50, mode: "one", target: 0, tries: 1, stats: {}, spent: {}, rolls: 0, points: null, message: "", tone: "", table: "nostar", got: {}, kind: "", shells: [] });
 
 // Tiradas sin éxito que llenan la barra de ese nivel; 0 si no tiene. Los eventos no la llenan antes.
 export const pityOf = (sim, levels, index) => (sim.pityFrom <= index && levels[index] ? Math.round(100 / levels[index].p[0]) : 0);
@@ -243,7 +302,7 @@ export function roll(sim, levels, st, random = Math.random) {
   const { gold, items } = costOf(sim, level, st);
   const kept = options.some((o) => o.keeps === state) && random() < 0.5; // el pergamino salva los materiales, no el oro
   spend(GOLD, gold);
-  for (const { v, q, scroll, once } of items) if (scroll || (!kept && !(once && state))) spend(v, q);
+  for (const { v, q, scroll, once, onFail } of items) if (scroll ? state || !onFail : !kept && !(once && state)) spend(v, q);
   const row = st.stats[st.level] ||= sim.states.map(() => 0);
   row[state]++;
   st.rolls++;
@@ -257,6 +316,15 @@ export function roll(sim, levels, st, random = Math.random) {
     grade = GRADES[pickState(weights.map((w) => w * 100 / sum), random())];
     st.shell.push(grade);
   } else if (sim.shell && effect === "down") grade = st.shell.pop(); // se pierde la última mejora
+  let same = false; // el pergamino no deja que baje la rareza
+  if (effect === "bet") {
+    const rarity = options.some((o) => o.raises) ? st.level + 1 : pickState(level.dist, random()) + 1;
+    same = rarity <= st.level && options.some((o) => o.better);
+    if (!same) {
+      st.level = rarity;
+      st.got[rarity] = (st.got[rarity] || 0) + 1;
+    }
+  }
   if (effect === "up") st.level++;
   else if (effect === "down") st.level = Math.max(0, st.level - 1);
   else if (effect === "lost") { st.level = 0; st.misses = 0; }
@@ -264,7 +332,7 @@ export function roll(sim, levels, st, random = Math.random) {
     if (fix?.fixes === state) spend(fix.item(st.level), 1);
     else st.broken = true;
   }
-  return { state, saved, effect, kept, sure, grade };
+  return { state, saved, effect, kept, sure, grade, same, reroll: effect === "bet" && options.some((o) => o.reroll) };
 }
 
 export function chancesOf(sim, level, st) {
@@ -293,7 +361,7 @@ export function costOf(sim, level, st) {
   // once: solo se gasta al acertar, así que en cada nivel se paga una vez por muchos intentos que haga falta.
   const spared = new Set(options.flatMap((o) => o.spares || []));
   const items = (level.m[st.type] || level.m[0] || Object.values(level.m)[0]).map(([v, q]) => ({ v, q: cut(v, q), ...(spared.has(v) ? { once: true } : {}) }));
-  for (const o of options) if (o.saves != null) items.push({ v: o.item(st.level), q: 1, scroll: true });
+  for (const o of options) if (o.saves != null) items.push({ v: o.item(st.level), q: 1 / (o.uses || 1), scroll: true, ...(o.onFail ? { onFail: true } : {}) });
   return { gold: cut(GOLD, level.oro), items };
 }
 
@@ -412,10 +480,13 @@ export class Optimizer {
   get st() { return this.states[this.key]; }
   get levels() {
     if (this.sim.craft) return [];
+    if (this.sim.bet) return betLevels(data[this.key], this.st);
     const { niveles } = data[this.key];
     return this.sim.shell ? niveles.slice(0, (GRADES.indexOf(this.st.type) + 1) * 2) : niveles;
   }
   get level() { return this.levels[this.st.level]; } // sin nivel: ya está al máximo
+  // El nivel tal como se escribe: la apuesta va por rareza.
+  lv(n) { return `${this.sim.bet ? "R" : "+"}${n}`; }
   get serverId() { return Number(this.view.f.server.value); }
 
   async prepare() {
@@ -436,7 +507,8 @@ export class Optimizer {
       if (key === "crafteo") st.tier = 80;
       else st.type = data[key].grupos?.[0][1] || "0";
       if (key === "perfeccion") st.points = PERFECTION_STATS.map(() => 0);
-      if (this.sim.shell) { st.shell = []; st.subject = data[key].grupos[0][2][0][0]; }
+      if (this.sim.shell) st.shell = [];
+      if (this.sim.shell || this.sim.bet) st.subject = data[key].grupos[0][2][0][0];
       st.target = this.levels.length;
     }
     this.st.frostale = this.frostale;
@@ -498,9 +570,10 @@ export class Optimizer {
         slot(this.subjectIcon()),
         el("div", {}, sim.states.map(([label, tone], i) => el("div", { class: `op-${tone}`, text: `${label}: ${chances ? pct(chances[i]) : "-"}` })),
           recipe ? [el("div", { class: "op-ok", text: `Nivel de héroe ${recipe.heroe}` }), el("div", { class: "muted", text: recipe.clase || "Todas las clases" })] : null)),
-      el("div", { class: "op-name", text: sim.craft ? name : `${name}${st.level ? ` +${st.level}` : ""}${st.level >= max ? " (máximo)" : ""}${st.broken ? ` · ${sim.brokenLabel}` : ""}` }),
+      el("div", { class: "op-name", text: sim.craft ? name : `${name}${st.level ? ` ${this.lv(st.level)}` : ""}${sim.bet && st.level ? ` ${RARE_NAMES[st.level]}` : ""}${st.level >= max ? " (máximo)" : ""}${st.broken ? ` · ${sim.brokenLabel}` : ""}` }),
       need ? el("div", { class: "op-pity" }, el("progress", { max: String(need), value: String(st.misses), "aria-label": "Barra de éxito garantizado" }),
         el("div", { class: sure ? "op-ok small" : "muted small", text: sure ? "Barra llena: la próxima tirada sale segura" : `Éxito garantizado: ${pct(st.misses / need * 100)} · ${need - st.misses === 1 ? "falta 1 fallo" : `faltan ${fmt.format(need - st.misses)} fallos`}` })) : null,
+      sim.bet ? this.shellBox() : null,
       cost ? el("div", { class: "op-plus", text: "+", "aria-hidden": "true" }) : null,
       cost ? el("div", { class: "op-mats" },
         cost.gold ? this.material(GOLD, cost.gold, "Oro") : null,
@@ -508,7 +581,35 @@ export class Optimizer {
       sim.craft ? null : el("div", { class: "op-go" }, el("button", { type: "button", class: "op-button", disabled: !this.level, text: sim.button, onclick: () => this.run() })),
       el("div", { class: `op-message ${st.tone ? `op-${st.tone}` : ""}`, role: "status", text: st.message }),
       st.points ? el("div", { class: "op-points" }, PERFECTION_STATS.map(([label], i) => el("div", {}, el("span", { class: "muted", text: label }), el("b", { text: `+${st.points[i]}` })))) : null,
+      sim.bet && chances ? this.betBox(chances[0]) : null,
       sim.note ? el("div", { class: "muted small", text: sim.note }) : null);
+  }
+
+  // Las opciones de concha que lleva ahora el equipo de héroe.
+  shellBox() {
+    const { st } = this;
+    if (!st.type.startsWith("heroe") || !st.level) return null;
+    return el("div", { class: "op-shells" }, el("div", { class: "muted small", text: `Tipo de concha: ${st.kind}` }),
+      st.shells.map((s) => el("div", { style: `color:${GRADE_COLORS[gradeIndex(s.grade)] || "#fff"}`, text: shellText(s) })));
+  }
+
+  // Qué rareza puede salir en esta apuesta y cuántas veces ha salido.
+  betBox(win) {
+    const { sim, st } = this;
+    const used = sim.options.filter((o) => st.used.has(o.id));
+    const raises = used.some((o) => o.raises);
+    const better = used.some((o) => o.better);
+    const pct = (n) => `${n.toLocaleString("es", { maximumFractionDigits: n < 0.1 ? 3 : 2 })} %`;
+    return el("div", { class: "op-points" }, this.level.dist.map((share, i) => {
+      const rarity = i + 1;
+      const chance = raises ? (rarity === st.level + 1 ? 100 : 0) : better && rarity <= st.level ? 0 : win * share / 100;
+      return el("div", { title: RARE_NAMES[rarity] }, el("span", { style: `color:${RARE_COLORS[rarity]}`, text: `R${rarity}` }),
+        el("b", { text: pct(chance) }), el("span", { class: "muted", text: `${fmt.format(st.got[rarity] || 0)} ${st.got[rarity] === 1 ? "vez" : "veces"}` }));
+    }));
+  }
+
+  rollShells() {
+    Object.assign(this.st, rollShells(data.apuesta.conchas, this.st.type.startsWith("heroe") ? this.st.level : 0, this.st.type.endsWith("-a")));
   }
 
   material(v, q, unit = "") {
@@ -556,11 +657,13 @@ export class Optimizer {
     })]) : [];
     const column = (title, ...children) => el("div", {}, el("b", { text: title }), ...children);
     put(this.settings,
-      column("Ajustes", el("label", { class: "op-check" }, "Nivel +", this.levelInput),
+      column("Ajustes", el("label", { class: "op-check" }, sim.bet ? "Rareza R" : "Nivel +", this.levelInput),
         this.brokenBox ? el("label", { class: "op-check" }, this.brokenBox, sim.brokenLabel) : null),
-      column("Al pulsar el botón", mode("one", "1 tirada"), mode("many", this.manyLabel), mode("until", "Hasta alcanzar +", this.targetInput)),
+      column("Al pulsar el botón", mode("one", "1 tirada"), mode("many", this.manyLabel), mode("until", `Hasta alcanzar ${sim.bet ? "R" : "+"}`, this.targetInput)),
+      sim.bet ? column("Probabilidades", ...[["nostar", "Nostar"], ["viejo", "Código antiguo (OpenNos)"]].map(([id, label]) => el("label", { class: "op-check" },
+        el("input", { type: "radio", name: "op-table", checked: st.table === id, onchange: () => { st.table = id; this.render(); } }), label))) : null,
       sim.shell ? column("Mejoras de cada rango", ...this.gradeInputs.map(([g, input]) => el("label", { class: "op-check" }, `${g} +`, input))) : null,
-      sim.options.length ? column("Usar objeto", ...sim.options.map(optionRow)) : null,
+      sim.options.length ? column("Usar objeto", ...sim.options.filter((o) => usable(o, st.type)).map(optionRow)) : null,
       column("Evento", el("label", { class: "op-check" }, el("input", { type: "checkbox", checked: st.event, onchange: (e) => { st.event = e.target.checked; this.render(); } }),
         "+", number(st.eventPct, 0, 500, (n) => { st.eventPct = n; this.render(); }), "% de éxito")));
   }
@@ -589,6 +692,21 @@ export class Optimizer {
         iconEl(itemInfo(r.v).i), el("span", {}, el("span", { text: itemInfo(r.v).n }), el("span", { class: "muted small", text: `C${r.heroe}${r.clase ? ` · ${r.clase}` : ""}` })));
       this.picker.body.replaceChildren(el("div", { class: "av-tabs" }, tiers),
         ...kinds.map((k) => el("div", { class: "op-group" }, el("div", { class: "muted small", text: k }), el("div", { class: "op-items" }, list.filter((r) => r.tipo === k).map(item)))));
+      return;
+    }
+    if (sim.bet) {
+      const pick = (subject, type) => {
+        st.type = type;
+        st.used.clear(); // cada equipo tiene sus objetos
+        st.level = Math.min(st.level, this.levels.length);
+        st.target = this.levels.length;
+        this.resetPoints();
+        this.renderSettings();
+        choose(subject, type);
+      };
+      this.picker.body.replaceChildren(el("div", { class: "op-items" }, data[this.key].grupos.map(([, type, [[subject, icon]]]) =>
+        el("button", { type: "button", class: `op-item${st.subject === subject ? " on" : ""}`, "aria-pressed": String(st.subject === subject), onclick: () => pick(subject, type) },
+          iconEl(icon), el("span", {}, el("span", { text: subject }), el("span", { class: "muted small", text: type.startsWith("heroe") ? "Hasta R8, con opciones de concha" : "Hasta R7" }))))));
       return;
     }
     if (sim.shell) {
@@ -623,6 +741,7 @@ export class Optimizer {
   // Los puntos de perfección y las mejoras de cada rango de la concha, al cambiar el nivel a mano.
   resetPoints() {
     if (this.sim.shell) this.st.shell = shellOrder(this.st.type, this.st.level);
+    if (this.sim.bet) this.rollShells();
     if (this.st.points) this.st.points = PERFECTION_STATS.map(() => 0);
   }
 
@@ -637,7 +756,7 @@ export class Optimizer {
     const { sim, st, levels } = this;
     if (!st.subject) { this.say(`${sim.empty} abajo, en «Seleccionar».`, "warn"); this.renderMain(); return; }
     const times = st.mode === "one" ? 1 : st.mode === "many" ? st.tries : MAX_ROLLS;
-    if (st.mode === "until" && st.target <= st.level) { this.say(`Ya está en +${st.level}: elige un nivel mayor en «Hasta alcanzar».`, "warn"); this.renderMain(); return; }
+    if (st.mode === "until" && st.target <= st.level) { this.say(`Ya está en ${this.lv(st.level)}: elige ${sim.bet ? "una rareza" : "un nivel"} mayor en «Hasta alcanzar».`, "warn"); this.renderMain(); return; }
     const counts = sim.states.map(() => 0);
     let last = null;
     let done = 0;
@@ -648,12 +767,14 @@ export class Optimizer {
       done++;
       counts[result.state]++;
       if (result.effect === "up" && st.points) this.addPoints(st.level);
+      if (result.effect === "bet" && (result.reroll || !st.shells.length)) this.rollShells(); // el que no tenía opciones las recibe
+      if (result.effect === "lost" && sim.bet) this.resetPoints();
       if (st.broken || result.effect === "lost") break;
     }
     if (!last) this.say(`${sim.brokenLabel}: marca el objeto que lo repara o quita la casilla para seguir.`, "warn");
     else if (done === 1) {
       const [label, tone] = sim.states[last.state];
-      this.say(`${last.sure ? "Éxito garantizado" : label}${last.effect === "up" ? `: ahora está a +${st.level}` : last.saved ? ": el pergamino lo ha evitado" : last.effect === "lost" ? ": el objeto se ha destruido" : last.effect === "down" ? `: baja a +${st.level}` : ""}${last.grade ? ` (rango ${last.grade})` : ""}${last.kept ? ". Los materiales no se han gastado" : ""}.`, tone);
+      this.say(`${last.sure ? "Éxito garantizado" : label}${last.same ? ", pero con una rareza que no mejora: el pergamino la conserva" : last.effect === "bet" ? `: ahora es ${this.lv(st.level)} ${RARE_NAMES[st.level]}` : last.effect === "up" ? `: ahora está a +${st.level}` : last.saved ? (sim.bet ? ": el equipo estaba protegido" : ": el pergamino lo ha evitado") : last.effect === "lost" ? ": el objeto se ha destruido" : last.effect === "down" ? `: baja a +${st.level}` : ""}${last.grade ? ` (rango ${last.grade})` : ""}${last.kept ? ". Los materiales no se han gastado" : ""}.`, tone);
     } else {
       const summary = sim.states.map(([label], i) => (counts[i] ? `${label}: ${fmt.format(counts[i])}` : "")).filter(Boolean).join(" · ");
       this.say(`${fmt.format(done)} tiradas. ${summary}.${last.effect === "lost" ? " El objeto se ha destruido." : ""}`, last.effect === "lost" || st.broken ? "warn" : "ok");
@@ -676,11 +797,11 @@ export class Optimizer {
     }
     this.stats.body.replaceChildren(
       el("div", { class: "op-stats" }, el("table", {},
-        el("thead", {}, el("tr", {}, el("th", { text: "Nivel" }), sim.states.map(([label, tone]) => el("th", { class: `op-${tone}`, text: label })))),
-        el("tbody", {}, rows.map((i) => el("tr", {}, el("th", { text: `+${i + 1}` }), cells(st.stats[i] || sim.states.map(() => 0)))),
+        el("thead", {}, el("tr", {}, el("th", { text: sim.bet ? "Apostando desde" : "Nivel" }), sim.states.map(([label, tone]) => el("th", { class: `op-${tone}`, text: label })))),
+        el("tbody", {}, rows.map((i) => el("tr", {}, el("th", { text: sim.bet ? this.lv(i) : `+${i + 1}` }), cells(st.stats[i] || sim.states.map(() => 0)))),
           el("tr", { class: "op-sum" }, el("th", { text: "Total" }), cells(totals))))),
       el("div", { class: "row" }, el("span", { class: "grow small", text: `Gastado en la simulación: ${fmt.format(Math.round(total))} de oro en ${fmt.format(st.rolls)} ${st.rolls === 1 ? "tirada" : "tiradas"}${unknown ? " (sin contar lo que no tiene precio)" : ""}${this.discount ? ". Aquí no se descuenta lo que tienes" : ""}` }),
-        el("button", { type: "button", text: "Reiniciar", onclick: () => { Object.assign(st, { stats: {}, spent: {}, rolls: 0, level: 0, broken: false, misses: 0 }); this.resetPoints(); this.say(""); this.render(); } })));
+        el("button", { type: "button", text: "Reiniciar", onclick: () => { Object.assign(st, { stats: {}, spent: {}, got: {}, rolls: 0, level: 0, broken: false, misses: 0 }); this.resetPoints(); this.say(""); this.render(); } })));
   }
 
   // ---- precios: uno por material y servidor, guardado hasta que se cambie a mano o se pida actualizarlo
@@ -850,10 +971,11 @@ export class Optimizer {
     this.missing.textContent = all?.unknown ? `Falta el precio de ${all.unknown} ${all.unknown === 1 ? "objeto" : "objetos"}: no ${all.unknown === 1 ? "está" : "están"} en el total.` : "";
     const plan = cost && craft ? this.plan(cost.items, n) : null;
     const once = new Set((cost?.items || []).filter((item) => item.once).map((item) => item.v));
+    const onFail = new Set((cost?.items || []).filter((item) => item.onFail).map((item) => item.v));
     for (const [v, q] of this.needs) {
       const make = plan?.make.get(v);
       const buy = plan ? plan.buy.get(v) : this.toBuy(v, once.has(v) ? q : q * n);
-      this.rows.get(v).need.textContent = `${fmt.format(q)} ${once.has(v) ? "solo al acertar" : `por ${craft ? "pieza" : "tirada"}`}${make ? ` · hay que craftear ${fmt.format(make)} para ${label}`
+      this.rows.get(v).need.textContent = `${fmt.format(q)} ${once.has(v) ? "solo al acertar" : onFail.has(v) ? "por fallo" : `por ${craft ? "pieza" : "tirada"}`}${make ? ` · hay que craftear ${fmt.format(make)} para ${label}`
         : this.discount ? (buy ? ` · te faltan ${fmt.format(buy)} para ${label}` : ` · no te hacen falta más para ${label}`) : ""}`;
     }
   }
@@ -1038,7 +1160,7 @@ export class Optimizer {
     if (!await this.prepare()) return;
     this.listServer.textContent = this.serverText();
     this.listRows = [];
-    this.listGroups = [...this.materials()].map(([name, entries]) => {
+    this.listGroups = [...this.materials()].filter(([, entries]) => entries.length).map(([name, entries]) => {
       const rows = entries.map(({ v, q }) => this.priceRow(v, () => q, () => this.fillRows()));
       this.listRows.push(...rows);
       const sellable = entries.filter((_, i) => !rows[i].unsellable).map(({ v, q }) => [v, q]);

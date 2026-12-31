@@ -756,7 +756,7 @@ function matchesSp(item, { category, sp }) {
 
 const matchesLocal = (item, filters) => matchesShells(item, filters) && matchesSp(item, filters);
 
-export { LOCAL_APP, apiSearch, containedVnum, contentName, nameMatches, dbSetting, el, fillSelect, fmt, iconEl, itemInfo, loadItems, matchesLocal, sleep, vnumsOf };
+export { GRADE_COLORS, LOCAL_APP, RARE_COLORS, RARE_NAMES, apiSearch, containedVnum, contentName, nameMatches, dbSetting, el, fillSelect, fmt, gradeIndex, iconEl, itemInfo, loadItems, matchesLocal, shellText, sleep, vnumsOf };
 
 export class BazarView {
   constructor(root, { onStatus } = {}) {

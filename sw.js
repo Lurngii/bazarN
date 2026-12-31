@@ -1,6 +1,6 @@
 // Service worker: guarda la interfaz para que la app se instale y abra rápido.
 // Las consultas al bazar (nosbazar.com) van siempre por la red.
-const CACHE = "bazar-nostale-v23";
+const CACHE = "bazar-nostale-v24";
 const SHELL = ["./", "index.html", "styles.css", "app.js", "bazar.js", "avisos.js", "actualizar.js", "optimizar.js", "manifest.webmanifest", "icons/logo.png", "icons/icon-192.png", "icons/icon-512.png", "datos/objetos.json", "datos/iconos.png", "datos/optimizacion.json", "exe/Version.cs"];
 
 self.addEventListener("install", (event) => {

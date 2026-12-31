@@ -244,11 +244,14 @@ export class Wheel {
     const won = st.slots?.findIndex((s) => s.won);
     const place = (i) => {
       const angle = i * step * Math.PI / 180;
-      return `left:${(50 + 37 * Math.sin(angle)).toFixed(2)}%;top:${(50 - 37 * Math.cos(angle)).toFixed(2)}%`;
+      const left = `${(50 + 37 * Math.sin(angle)).toFixed(2)}%`;
+      const top = `${(50 - 37 * Math.cos(angle)).toFixed(2)}%`;
+      // En píxeles enteros, para que los iconos salgan nítidos (sin round() se queda en el porcentaje).
+      return `left:${left};top:${top};left:round(${left}, 1px);top:round(${top}, 1px)`;
     };
     const focused = document.activeElement?.className?.includes?.("rl-go");
     this.light = st.slots ? el("span", { class: "rl-light", style: `transform:rotate(${spin ? 0 : won * step}deg);background:conic-gradient(from ${-step / 2}deg, #d9e000 ${step}deg, transparent ${step}deg)` }) : null;
-    const button = el("button", { type: "button", class: "rl-go", onclick: () => this.run() }, spin ? "Saltar" : "Girar", el("small", { text: `${fmt.format(spinCost(prizes, st))} ND` }));
+    const button = el("button", { type: "button", class: `rl-go${spin ? " rl-pressed" : ""}`, onclick: () => this.run() }, spin ? "Saltar" : "Girar", el("small", { text: `${fmt.format(spinCost(prizes, st))} ND` }));
     this.main.replaceChildren(
       el("div", { class: "rl-wheel" },
         el("div", { class: "rl-field", style: `background:${lines}, conic-gradient(from ${-step / 2}deg, ${colors.join(", ")})` }, this.light),

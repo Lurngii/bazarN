@@ -1,3 +1,10 @@
+# 2.0.4
+- Los materiales de crafteo están separados por actos (8, 9 y 10), y puedes actualizar los precios de cada acto con un botón.
+- El equipo del que se parte ya no cuenta en el coste de los crafteos ni sale en la lista de materiales: se da por hecho que ya lo tienes.
+- Quitados los crafteos con marcas de raid, Semillas de Poluto, Fuentes de energía de Mecacoloso y Cabellos y Dimensiolitos de Nezarun. Lo que se hacía con ellos cuenta solo como material que se compra.
+- El botón «Girar» de la NosRueda ya no pierde su dibujo al pasar el ratón o pulsarlo, y ahora se hunde al pulsarlo.
+- Los objetos de la NosRueda se ven más suaves, sin bordes dentados.
+
 # 2.0.3
 - En el simulador de apuestas ya no sale dos veces la misma opción de concha, ni con la misma letra ni con otra.
 

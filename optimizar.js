@@ -104,7 +104,7 @@ const SIMS = {
     ],
     note: "Al acertar sale una rareza al azar, que puede ser menor que la que tenías. Sin protección, un fallo destruye el equipo. Los objetos aleatorios vuelven a sortear las opciones de concha en cada éxito; los estáticos las conservan. Los pergaminos y amuletos benditos o de protección para apostar solo se gastan al fallar, y el coste cuenta los fallos que se esperan de media. El juego no publica los porcentajes: los de Nostar son los que mejor encajan con las apuestas contadas por jugadores.",
   },
-  crafteo: { menu: "Crafteo", empty: "Elige qué fabricar", craft: true, noFrostale: true, options: [], states: [] },
+  crafteo: { menu: "Crafteo", empty: "Elige qué fabricar", note: "El coste no incluye el equipo del que se parte: se da por hecho que ya lo tienes.", craft: true, noFrostale: true, options: [], states: [] },
 };
 
 // Las tarjetas de cada clase, de la SP1 en adelante. Las que no están aquí no son de ninguna.
@@ -298,6 +298,12 @@ export function betUntil(sim, levels, st, goal) {
 
 // Cuántos hacen falta de un material para esas apuestas.
 const betNeed = ({ q, onFail }, { rolls, fails }) => q * (onFail ? fails : rolls);
+
+// Los materiales de una receta sin lo primero, que es el arma, armadura o accesorio del que se parte: se da por hecho que ya se tiene.
+const craftItems = (recipe) => recipe.m.slice(1).map(([v, q]) => ({ v, q }));
+
+// Cada nivel de crafteo es de un acto del juego.
+const ACTS = [[80, "Acto 8 (C80)"], [90, "Acto 9 (C90)"], [99, "Acto 10 (C99)"]];
 
 const usable = (o, type) => !o.for || type.startsWith(o.for);
 
@@ -524,7 +530,7 @@ export class Optimizer {
     this.listDialog = el("dialog", { class: "bz-dialog op-dialog op-materials card", onclose: () => { if (this.dialog.open) this.render(); } },
       el("div", { class: "av-head" }, el("b", { text: "⚒ Materiales y precios" }), el("span", { class: "spacer" }), el("button", { type: "button", text: "Cerrar", onclick: () => this.listDialog.close() })),
       this.listServer,
-      el("div", { class: "row" }, this.listFilter, el("button", { type: "button", class: "primary", title: "Busca todos en NosBazar y sustituye los precios que haya", text: "↻ Actualizar todos", onclick: () => this.updatePrices(this.listGroups.flatMap((g) => g.sellable)) })),
+      el("div", { class: "row" }, this.listFilter, el("button", { type: "button", class: "primary", title: "Busca todos en NosBazar y sustituye los precios que haya", text: "↻ Actualizar todos", onclick: () => this.updatePrices(this.allSellable()) })),
       this.progressBox(), this.listTabs, this.listBody);
     root.append(el("button", { type: "button", class: "op-open", text: "Materiales y precios", onclick: () => this.openMaterials() }), wrap, this.dialog, this.listDialog);
     this.wheel = new Wheel(this, wheelRoot);
@@ -598,7 +604,7 @@ export class Optimizer {
   cost() {
     if (this.sim.craft) {
       const recipe = data.crafteo.find((r) => r.v === this.st.subject);
-      return recipe ? { gold: 0, items: recipe.m.map(([v, q]) => ({ v, q })) } : null;
+      return recipe ? { gold: 0, gear: recipe.m[0][0], items: craftItems(recipe) } : null;
     }
     return this.level ? costOf(this.sim, this.level, this.st) : null;
   }
@@ -639,6 +645,7 @@ export class Optimizer {
       cost ? el("div", { class: "op-plus", text: "+", "aria-hidden": "true" }) : null,
       cost ? el("div", { class: "op-mats" },
         cost.gold ? this.material(GOLD, cost.gold, "Oro") : null,
+        cost.gear ? this.material(cost.gear, 1) : null,
         cost.items.map(({ v, q }) => this.material(v, q))) : null,
       sim.craft ? null : el("div", { class: "op-go" }, el("button", { type: "button", class: "op-button", disabled: !this.level, text: sim.button, onclick: () => this.run() })),
       el("div", { class: `op-message ${st.tone ? `op-${st.tone}` : ""}`, role: "status", text: st.message }),
@@ -1233,12 +1240,10 @@ export class Optimizer {
     }
   }
   // ---- todos los materiales
-  // Cada uno sale una vez, en el primer apartado que lo usa, con lo máximo que pide una sola tirada (o pieza).
+  // Los de los simuladores salen una vez, en el primer apartado que los usa; los de crafteo, todos en su acto. Siempre con lo máximo que pide una tirada (o pieza).
   materials() {
     const extras = "Pergaminos y otros objetos";
-    const gear = "Equipos";
-    const inner = "Para craftear materiales";
-    const groups = new Map([...Object.values(SIMS).filter((s) => !s.craft).map((s) => s.menu), extras, gear, SIMS.crafteo.menu, inner].map((name) => [name, []]));
+    const groups = new Map([...Object.values(SIMS).filter((s) => !s.craft).map((s) => s.menu), extras].map((name) => [name, []]));
     const seen = new Map();
     const add = (name, v, q) => {
       const known = seen.get(v);
@@ -1256,13 +1261,16 @@ export class Optimizer {
         for (const o of sim.options) add(extras, o.item(index), 1);
       }
     }
-    // Lo primero de cada receta es el arma, armadura o accesorio del que se parte.
-    for (const recipe of data.crafteo) for (const [index, [v, q]] of recipe.m.entries()) add(index ? SIMS.crafteo.menu : gear, v, q);
-    // Y lo que haría falta para una pieza crafteándolo todo.
+    // En cada acto, los materiales de sus recetas y después lo que haría falta para una pieza crafteándolos todos.
     const every = new Set(Object.keys(data.recetas).map(Number));
-    const known = new Set(seen.keys());
-    for (const recipe of data.crafteo) {
-      for (const [v, q] of craftPlan(recipe.m.map(([m, n]) => ({ v: m, q: n })), 1, data.recetas, every).demand) if (!known.has(v)) add(inner, v, q);
+    for (const [level, name] of ACTS) {
+      const plans = data.crafteo.filter((r) => r.nivel === level).map(craftItems);
+      const direct = new Map();
+      const inner = new Map();
+      const keep = (map, v, q) => map.set(v, Math.max(q, map.get(v) || 0));
+      for (const items of plans) for (const { v, q } of items) keep(direct, v, q);
+      for (const items of plans) for (const [v, q] of craftPlan(items, 1, data.recetas, every).demand) if (!direct.has(v)) keep(inner, v, q);
+      groups.set(`Crafteo: ${name}`, [...direct, ...inner].map(([v, q]) => ({ v, q })));
     }
     return groups;
   }
@@ -1277,7 +1285,7 @@ export class Optimizer {
       const sellable = entries.filter((_, i) => !rows[i].unsellable).map(({ v, q }) => [v, q]);
       const box = el("section", { class: "op-pane op-list-group" }, el("div", { class: "op-title", text: name }),
         el("div", { class: "op-body" },
-          sellable.length ? el("button", { type: "button", text: `↻ Actualizar ${sellable.length === 1 ? "este" : `estos ${sellable.length}`}`, onclick: () => this.updatePrices(sellable) })
+          sellable.length ? el("button", { type: "button", text: `↻ Actualizar ${name.startsWith("Crafteo: ") ? `los ${sellable.length} del ${name.slice(9)}` : sellable.length === 1 ? "este" : `estos ${sellable.length}`}`, onclick: () => this.updatePrices(sellable) })
             : el("div", { class: "muted small", text: "Estos materiales no se venden en NosBazar: escribe tú su precio." }),
           el("div", { class: "op-list" }, rows.map((r) => r.box))));
       const tab = el("button", { type: "button", class: "av-tab", onclick: () => { this.listTab = name; this.listFilter.value = ""; this.filterMaterials(); } },
@@ -1292,19 +1300,28 @@ export class Optimizer {
     if (!this.listDialog.open) this.listDialog.showModal();
   }
 
+  // Un material puede estar en varios apartados: se busca una vez, para la cantidad mayor.
+  allSellable() {
+    const list = new Map();
+    for (const [v, q] of this.listGroups.flatMap((g) => g.sellable)) list.set(v, Math.max(q, list.get(v) || 0));
+    return [...list];
+  }
+
   fillRows() { for (const row of this.listRows) this.fillRow(row); }
 
   // Se ve la sección elegida; al escribir en el filtro, lo que coincida de todas.
   filterMaterials() {
     const plain = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
     const text = plain(this.listFilter.value.trim());
+    const found = new Set(); // al filtrar, cada material sale una sola vez
     for (const { name, tab, box, rows } of this.listGroups) {
       const on = !text && name === this.listTab;
       tab.classList.toggle("on", on);
       tab.setAttribute("aria-pressed", String(on));
       let shown = 0;
       for (const row of rows) {
-        const match = plain(row.name).includes(text);
+        const match = plain(row.name).includes(text) && !(text && found.has(row.v));
+        if (match) found.add(row.v);
         row.box.classList.toggle("hidden", !match);
         if (match) shown++;
       }

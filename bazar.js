@@ -156,14 +156,31 @@ function fillTemplate(text, value) {
   return text.replace(/%s/g, value == null ? "X" : String(value)).replace(/%%/g, "%");
 }
 
+// Lo que suma cada mejora de concha (hasta dos por opción), en el orden de los textos de arriba. 0: sin confirmar.
+// Es lo que dicen al menos dos de tres fuentes: el código de NosBazar, nostar.fr y la wiki de Olympus.
+const WEAPON_SHELL_GAIN = [80, 2, 1, 1, 1, 1, 1, 1, 2, 0, 2, 0, 0, 0, 1, 10, 1000, 80, 80, 80, 80, 100, 2, 100, 100,
+  1, 2, 1, 1, 1, 2, 4, 4, 0, 4, 4, 4, 4, 4, 4];
+const ARMOR_SHELL_GAIN = [100, 100, 100, 0, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 3, 4, 4, 4, 4, 0, 0, 4, 4, 4, 4, 4,
+  0, 0, 0, 20, 4, 1, 1, 1, 1, 1000];
+
+// upgrade son las veces que se ha mejorado la opción; en negativo si fue la última que se mejoró.
+function shellBonus({ grade, vnum, upgrade }) {
+  if (!upgrade) return "";
+  const times = Math.abs(upgrade);
+  const armor = isArmorGrade(grade);
+  const gain = (armor ? ARMOR_SHELL_GAIN : WEAPON_SHELL_GAIN)[vnum - 1];
+  if (!gain) return times === 1 ? " (1 mejora)" : ` (${times} mejoras)`;
+  const unit = gain === 1000 ? " MP" : /%s\s*%%/.test((armor ? ARMOR_SHELL_TEXT : WEAPON_SHELL_TEXT)[vnum - 1]) ? "%" : "";
+  return ` (+${times * gain}${unit})`;
+}
+
 function shellText(shell) {
   const armor = isArmorGrade(shell.grade);
   const list = armor ? ARMOR_SHELL_TEXT : WEAPON_SHELL_TEXT;
   const tpl = list[shell.vnum - 1];
   if (!tpl) return `Efecto ${shell.vnum}: ${shell.value}`;
   const q = armor ? "" : (WEAPON_SHELL_QUALIFIER[shell.vnum] ? WEAPON_SHELL_QUALIFIER[shell.vnum] + " " : "");
-  const up = shell.upgrade ? ` (${shell.upgrade > 0 ? "+" : ""}${shell.upgrade})` : "";
-  return `${q}${gradeLetter(shell.grade)}-${fillTemplate(tpl, shell.value)}${up}`;
+  return `${q}${gradeLetter(shell.grade)}-${fillTemplate(tpl, shell.value)}${shellBonus(shell)}`;
 }
 
 // Efectos que solo existen en rango S (tabla de OpenNos, contrastada con anuncios reales del bazar).

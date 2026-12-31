@@ -1,6 +1,6 @@
 {
-  "name": "Bazar NosTale",
-  "short_name": "Bazar",
+  "name": "Mecapoluto",
+  "short_name": "Mecapoluto",
   "description": "Busca objetos en el bazar de NosTale con filtros y conchas",
   "lang": "es",
   "start_url": "./",

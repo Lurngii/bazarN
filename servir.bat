@@ -1,8 +1,8 @@
 @echo off
-rem Sirve la app Bazar NosTale en este ordenador: http://localhost:8081
+rem Sirve la app Mecapoluto en este ordenador: http://localhost:8081
 cd /d "%~dp0"
 echo.
-echo  Bazar NosTale: http://localhost:8081
+echo  Mecapoluto: http://localhost:8081
 echo  Para pararla, cierra esta ventana o pulsa Ctrl+C.
 echo.
 start "" http://localhost:8081

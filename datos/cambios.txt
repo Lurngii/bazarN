@@ -1,0 +1,6 @@
+# 2.0.0
+- La app pasa a llamarse Mecapoluto y estrena icono, una mezcla de Mecacoloso y Poluto. Tus avisos, filtros y precios guardados se conservan.
+- Nuevo simulador de la NosRueda en el menú de optimización: la rueda gira de verdad y usa los premios y porcentajes del nivel 1 del juego.
+- En la NosRueda puedes girar una vez, varias o hasta que salga el premio que elijas, con los eventos de doble y triple premio y los descuentos.
+- La NosRueda también cuenta los NosTaler gastados, los giros que cuesta de media cada premio especial y el valor en oro de lo que consigues.
+- Botón «Changelog» con los cambios de cada versión. Lleva un punto rojo cuando hay algo que no has visto.

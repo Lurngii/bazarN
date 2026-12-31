@@ -1,4 +1,4 @@
-// Lanzador de escritorio de Bazar NosTale.
+// Lanzador de escritorio de Mecapoluto.
 // Lleva la web dentro del .exe, la sirve solo en este ordenador (http://localhost:8081) y la abre
 // en una ventana propia de Edge o Chrome. Al cerrar la ventana, el programa termina.
 // También enseña en Windows los avisos que manda la página (notificación e icono de la barra de tareas).
@@ -16,10 +16,10 @@ using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("Bazar NosTale")]
-[assembly: AssemblyProduct("Bazar NosTale")]
+[assembly: AssemblyTitle("Mecapoluto")]
+[assembly: AssemblyProduct("Mecapoluto")]
 
-static class BazarNosTale
+static class Program
 {
 #if PRUEBA
     const string Url = "http://localhost:8082/";
@@ -27,8 +27,10 @@ static class BazarNosTale
 #else
     // Mismo puerto que servir.bat.
     const string Url = "http://localhost:8081/";
-    const string DataName = "BazarNosTale";
+    const string DataName = "BazarNosTale"; // el nombre de siempre: ahí están los avisos y ajustes de cada uno
 #endif
+    public const string AppName = "Mecapoluto";
+    public const string OldName = "Bazar NosTale"; // nombre anterior; al actualizarse, la ventana abierta aún se llama así
     const string UpdatedFlag = "--actualizado";
     static readonly string DataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), DataName);
 
@@ -41,6 +43,7 @@ static class BazarNosTale
         { ".json", "application/json; charset=utf-8" },
         { ".webmanifest", "application/manifest+json; charset=utf-8" },
         { ".png", "image/png" },
+        { ".txt", "text/plain; charset=utf-8" },
     };
 
     [STAThread]
@@ -61,8 +64,8 @@ static class BazarNosTale
             }
             catch (Exception e)
             {
-                MessageBox.Show("No puedo abrir la app: otro programa está usando el puerto 8081.\n\n" + e.Message,
-                    "Bazar NosTale", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show("No puedo abrir la app: otro programa está usando el puerto 8081.\n\nSi tienes abierta la versión anterior (Bazar NosTale), ciérrala y vuelve a probar.\n\n" + e.Message,
+                    AppName, MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
             HttpListener running = server;
@@ -78,7 +81,7 @@ static class BazarNosTale
             try { OpenWindow(!updated); }
             catch (Exception e)
             {
-                MessageBox.Show("No he podido abrir la ventana.\n\n" + e.Message, "Bazar NosTale",
+                MessageBox.Show("No he podido abrir la ventana.\n\n" + e.Message, AppName,
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             finished = true;
@@ -122,7 +125,7 @@ static class BazarNosTale
             }
             catch (Exception e)
             {
-                MessageBox.Show("No he podido volver a abrir la app tras actualizarla. Ábrela tú.\n\n" + e.Message, "Bazar NosTale",
+                MessageBox.Show("No he podido volver a abrir la app tras actualizarla. Ábrela tú.\n\n" + e.Message, AppName,
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
@@ -182,7 +185,7 @@ static class BazarNosTale
             request.Proxy = null;
             using (WebResponse response = request.GetResponse())
             using (StreamReader reader = new StreamReader(response.GetResponseStream()))
-                return reader.ReadToEnd().Contains("<title>Bazar NosTale</title>");
+                return reader.ReadToEnd().Contains("<title>" + AppName + "</title>");
         }
         catch { return false; }
     }
@@ -241,8 +244,8 @@ static class BazarNosTale
         if (browser == null)
         {
             if (open) Process.Start(Url);
-            MessageBox.Show("Bazar NosTale está abierto en tu navegador.\n\nCierra este mensaje cuando termines de usarlo.",
-                "Bazar NosTale", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(AppName + " está abierto en tu navegador.\n\nCierra este mensaje cuando termines de usarlo.",
+                AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         // Perfil propio: guarda aquí los ajustes de la app y permite saber cuándo se cierra su ventana.
@@ -306,7 +309,7 @@ sealed class WindowsAlerts : IDisposable
     {
         IntPtr handle = ui.Handle; // crea el control en este hilo
         tray.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        tray.Text = "Bazar NosTale";
+        tray.Text = Program.AppName;
         tray.Visible = true;
         tray.MouseClick += delegate { BringToFront(); };
         tray.BalloonTipClicked += delegate { BringToFront(); };
@@ -332,7 +335,7 @@ sealed class WindowsAlerts : IDisposable
     void ShowNow(string title, string text, int count)
     {
         lastCount = count;
-        tray.Text = count > 0 ? "Bazar NosTale: " + count + " sin ver" : "Bazar NosTale";
+        tray.Text = count > 0 ? Program.AppName + ": " + count + " sin ver" : Program.AppName;
         List<IntPtr> windows = FindWindows();
         SetBadge(windows, count);
         if (title == "") return;
@@ -399,7 +402,8 @@ sealed class WindowsAlerts : IDisposable
             text.Length = 0;
             GetWindowText(window, text, text.Capacity);
             string title = text.ToString();
-            if (title == "Bazar NosTale" || (title.StartsWith("(") && title.EndsWith(") Bazar NosTale"))) found.Add(window);
+            if (title.StartsWith("(") && title.IndexOf(") ") > 0) title = title.Substring(title.IndexOf(") ") + 2);
+            if (title == Program.AppName || title == Program.OldName) found.Add(window);
             return true;
         }, IntPtr.Zero);
         return found;

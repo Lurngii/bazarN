@@ -3,6 +3,7 @@
 // El reparto de opciones del equipo de héroe es el de NosCore (GitHub), ajustado con unos 5.000 anuncios reales.
 import { GRADE_COLORS, RARE_COLORS, RARE_NAMES, apiSearch, dbSetting, el, fmt, gradeIndex, iconEl, itemInfo, loadItems, shellText, sleep } from "./bazar.js";
 import { parsePrice } from "./avisos.js";
+import { Wheel } from "./ruleta.js";
 
 const GOLD = 1046;
 const PAGE = 30;                  // anuncios por página de NosBazar
@@ -455,7 +456,8 @@ export class Optimizer {
 
   build(root) {
     this.menu = el("div", { class: "op-menu card hidden", role: "menu" }, Object.entries(SIMS).map(([key, sim]) =>
-      el("button", { type: "button", class: "ghost", role: "menuitem", text: sim.menu, onclick: () => { this.toggleMenu(false); this.open(key); } })));
+      el("button", { type: "button", class: "ghost", role: "menuitem", text: sim.menu, onclick: () => { this.toggleMenu(false); this.open(key); } })),
+      el("button", { type: "button", class: "ghost", role: "menuitem", text: "NosRueda", onclick: () => { this.toggleMenu(false); this.openWheel(); } }));
     this.menuButton = el("button", { type: "button", class: "op-open", "aria-haspopup": "menu", "aria-expanded": "false", text: "⚒ Optimizar ▾", onclick: () => this.toggleMenu(this.menu.classList.contains("hidden")) });
     const wrap = el("div", { class: "op-menu-wrap" }, this.menuButton, this.menu);
     document.addEventListener("click", (e) => { if (!wrap.contains(e.target)) this.toggleMenu(false); });
@@ -525,7 +527,10 @@ export class Optimizer {
       el("div", { class: "row" }, this.listFilter, el("button", { type: "button", class: "primary", title: "Busca todos en NosBazar y sustituye los precios que haya", text: "↻ Actualizar todos", onclick: () => this.updatePrices(this.listGroups.flatMap((g) => g.sellable)) })),
       this.progressBox(), this.listTabs, this.listBody);
     root.append(el("button", { type: "button", class: "op-open", text: "Materiales y precios", onclick: () => this.openMaterials() }), wrap, this.dialog, this.listDialog);
+    this.wheel = new Wheel(this, root);
   }
+
+  async openWheel() { if (await this.prepare()) this.wheel.open(data.ruleta); }
 
   toggleMenu(open) {
     this.menu.classList.toggle("hidden", !open);
@@ -1162,6 +1167,7 @@ export class Optimizer {
   pricesChanged() {
     if (this.dialog.open) { this.renderPrices(); this.renderStatsIfNeeded(); }
     if (this.listDialog.open) for (const row of this.listRows) this.fillRow(row);
+    this.wheel.refresh();
   }
 
   updatePrices(list) {

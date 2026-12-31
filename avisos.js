@@ -493,7 +493,7 @@ export class Alerts {
     this.badge.textContent = n > 99 ? "99+" : String(n);
     this.badge.classList.toggle("hidden", !n);
     this.bell.title = n ? `Avisos: ${n} sin ver` : "Avisos";
-    document.title = n ? `(${n}) Bazar NosTale` : "Bazar NosTale";
+    document.title = n ? `(${n}) Mecapoluto` : "Mecapoluto";
   }
 
   render() {

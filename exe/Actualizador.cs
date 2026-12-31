@@ -1,7 +1,7 @@
 // Actualizaciones: mira si hay una versión publicada más nueva y, solo si se pide desde la app, la descarga y sustituye el .exe.
-// La versión publicada son dos archivos de GitHub Releases, creados con publicar.bat:
-//   version.txt       firma (primera línea) y, firmados, versión, SHA-256 y tamaño del .exe y novedades
-//   BazarNosTale.exe  el programa
+// La versión publicada son tres archivos de GitHub Releases, creados con publicar.bat:
+//   version.txt     firma (primera línea) y, firmados, versión, SHA-256 y tamaño del .exe y novedades
+//   Mecapoluto.exe  el programa (y una copia, BazarNosTale.exe: el nombre que piden las versiones anteriores al cambio de nombre)
 // Solo se instala lo que esté firmado con la clave privada que corresponde a exe\clave-publica.xml.
 using System;
 using System.Collections.Generic;
@@ -86,16 +86,16 @@ static class Updater
 
 #if PRUEBA
     static string InfoUrl { get { return "http://localhost:8099/version.txt"; } }
-    static string ProgramUrl(Version version) { return "http://localhost:8099/BazarNosTale.exe"; }
+    static string ProgramUrl(Version version) { return "http://localhost:8099/Mecapoluto.exe"; }
 #else
     static string InfoUrl { get { return "https://github.com/" + Repository + "/releases/latest/download/version.txt"; } }
-    static string ProgramUrl(Version version) { return "https://github.com/" + Repository + "/releases/download/v" + version.ToString(3) + "/BazarNosTale.exe"; }
+    static string ProgramUrl(Version version) { return "https://github.com/" + Repository + "/releases/download/v" + version.ToString(3) + "/Mecapoluto.exe"; }
 #endif
 
     static HttpWebRequest Request(string url)
     {
         HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
-        request.UserAgent = "BazarNosTale";
+        request.UserAgent = "Mecapoluto";
         request.Timeout = request.ReadWriteTimeout = 30000;
         request.CachePolicy = new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
         return request;

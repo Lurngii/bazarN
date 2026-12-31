@@ -12,6 +12,7 @@ using System.Text.RegularExpressions;
 static class Publicar
 {
     const string VersionFile = @"exe\Version.cs";
+    const string ChangesFile = @"datos\cambios.txt"; // lo pendiente de publicar va bajo "# próxima"
     const string RepositoryFile = @"exe\repositorio.txt";
     const string PublicKeyFile = @"exe\clave-publica.xml";
 
@@ -58,10 +59,17 @@ static class Publicar
         if (typed != "") next = typed;
         if (!Regex.IsMatch(next, @"^\d{1,4}\.\d{1,4}\.\d{1,4}$") || Version.Parse(next) <= Version.Parse(pending ? prepared : old))
             throw new Exception("La versión debe tener la forma 1.2.3 y ser mayor que " + (pending ? prepared : old) + ".");
-        Console.Write("Novedades, en una línea (se ven en la notificación): ");
+        string changes = File.ReadAllText(ChangesFile);
+        string summary = Summary(changes, next);
+        Console.WriteLine();
+        if (summary == "") Console.WriteLine("AVISO: no hay nada apuntado bajo «# próxima» ni «# " + next + "» en " + ChangesFile + ": la app no enseñará novedades.");
+        else Console.WriteLine("Cambios apuntados para esta versión: " + summary);
+        Console.Write("Novedades para la notificación, en una línea" + (summary == "" ? ": " : " [Intro: las de arriba]: "));
         string notes = (Console.ReadLine() ?? "").Trim();
+        if (notes == "") notes = summary;
 
         File.WriteAllText(VersionFile, source.Replace(match.Value, "AssemblyVersion(\"" + next), new UTF8Encoding(false));
+        File.WriteAllText(ChangesFile, NextTitle("próxima").Replace(changes, "# " + next), new UTF8Encoding(false));
         string folder = Path.GetFullPath("publicar");
         try
         {
@@ -72,11 +80,12 @@ static class Publicar
                 process.WaitForExit();
                 if (process.ExitCode != 0) throw new Exception("No se ha podido compilar; no se ha cambiado la versión.");
             }
-            Sign("BazarNosTale.exe", next, folder, notes);
+            Sign("Mecapoluto.exe", next, folder, notes);
         }
         catch
         {
             File.WriteAllText(VersionFile, source, new UTF8Encoding(false));
+            File.WriteAllText(ChangesFile, changes, new UTF8Encoding(false));
             throw;
         }
 
@@ -84,14 +93,31 @@ static class Publicar
             + "&body=" + Uri.EscapeDataString(notes);
         Console.WriteLine();
         Console.WriteLine("Versión " + next + " preparada. Falta publicarla en la página que se abre ahora:");
-        Console.WriteLine("  1. Arrastra al recuadro «Attach binaries» los DOS archivos de la carpeta publicar:");
-        Console.WriteLine("     BazarNosTale.exe y version.txt");
+        Console.WriteLine("  1. Arrastra al recuadro «Attach binaries» los TRES archivos de la carpeta publicar:");
+        Console.WriteLine("     Mecapoluto.exe, BazarNosTale.exe (el mismo, para quien tiene la app antigua) y version.txt");
         Console.WriteLine("  2. Espera a que terminen de subir y pulsa «Publish release».");
         Console.WriteLine("No cambies la etiqueta (v" + next + "): la app la usa para descargarla.");
         Console.WriteLine();
         Console.WriteLine("La app de los demás lo verá en unos 30 minutos, o al abrirla.");
         Process.Start("explorer.exe", "\"" + folder + "\"");
         Process.Start(url);
+    }
+
+    static Regex NextTitle(string name) { return new Regex("^# " + Regex.Escape(name) + @"[ \t]*(?=\r?$)", RegexOptions.Multiline); }
+
+    // Los cambios de "# próxima", o los ya apuntados con el número de la versión, en una línea que quepa en la notificación.
+    static string Summary(string changes, string next)
+    {
+        Match title = NextTitle("próxima").Match(changes);
+        if (!title.Success) title = NextTitle(next).Match(changes);
+        if (!title.Success) return "";
+        string text = "";
+        foreach (string line in changes.Substring(title.Index + title.Length).Split((char)10))
+        {
+            if (line.StartsWith("# ")) break;
+            if (line.StartsWith("- ")) text += (text == "" ? "" : " ") + line.Substring(2).Trim();
+        }
+        return text.Length > 180 ? text.Substring(0, 179).TrimEnd() + "…" : text;
     }
 
     // La última que se preparó en la carpeta publicar, o null si no hay ninguna.
@@ -159,7 +185,8 @@ static class Publicar
         string signature;
         using (RSACryptoServiceProvider rsa = LoadKey()) signature = Convert.ToBase64String(rsa.SignData(body, "SHA256"));
         Directory.CreateDirectory(folder);
-        File.WriteAllBytes(Path.Combine(folder, "BazarNosTale.exe"), data);
+        File.WriteAllBytes(Path.Combine(folder, "Mecapoluto.exe"), data);
+        File.WriteAllBytes(Path.Combine(folder, "BazarNosTale.exe"), data); // las versiones anteriores al cambio de nombre descargan este
         using (FileStream file = File.Create(Path.Combine(folder, "version.txt")))
         {
             byte[] first = Encoding.ASCII.GetBytes(signature + "\n");

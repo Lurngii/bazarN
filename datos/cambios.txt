@@ -1,3 +1,9 @@
+# 2.0.2
+- En la NosRueda puedes poner cuánto oro vale 1 ND para ver lo que ganas o pierdes, tanto en tus giros como de media.
+- Los títulos de la NosRueda llevan su nombre debajo del icono.
+- Los NosDollars aparecen ahora como ND en lugar de NT.
+- Corregidos los iconos de la NosRueda, que no se veían bien en la rueda, el inventario y las listas de premios.
+
 # 2.0.1
 - La NosRueda ya no está en el menú «Optimizar»: tiene su propio botón y su propia ventana.
 - Rueda nueva, más parecida a la del juego. Una luz salta de casilla en casilla y va frenando hasta pararse en el premio.

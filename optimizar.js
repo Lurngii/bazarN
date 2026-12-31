@@ -1,5 +1,5 @@
 // Optimizar: simuladores de mejora y recetas de fabricación, con lo que cuesta cada tirada según NosBazar.
-// Los porcentajes y materiales están en datos/optimizacion.json (origen: nosapki.com; las hadas, nostar.fr).
+// Los porcentajes y materiales están en datos/optimizacion.json (origen: nosapki.com; las hadas y las conchas, nostar.fr).
 import { apiSearch, dbSetting, el, fmt, iconEl, itemInfo, loadItems, sleep } from "./bazar.js";
 import { parsePrice } from "./avisos.js";
 
@@ -20,7 +20,7 @@ const SOULS = [2283, 2284, 2285, 2511, 2512, 2513];
 // options: objetos que se pueden usar. saves evita ese resultado y se gasta en cada tirada; fixes lo repara y se gasta solo entonces.
 const SIMS = {
   sp: {
-    menu: "Mejora SP", button: "Mejorar", empty: "Elige una tarjeta",
+    menu: "Mejora SP", classes: true, button: "Mejorar", empty: "Elige una tarjeta",
     states: [["Éxito", "ok", "up"], ["Alma destruida", "warn", "broken"], ["Fallo", "bad"]], brokenLabel: "Alma destruida",
     options: [
       { id: "protect", group: "scroll", label: "Pergamino protector", item: (level) => (level < 10 ? 1363 : level < 15 ? 1364 : 9287), saves: 1, spares: SOULS },
@@ -30,7 +30,7 @@ const SIMS = {
     note: "Con pergamino protector, hasta +15 los fallos no gastan las almas (ni la piel, la sangre o el corazón de dragón): en varios intentos se cuentan una sola vez. En las SP9 a SP12 y los oficios sí se gastan siempre.",
   },
   perfeccion: {
-    menu: "Mejora perfección", button: "Perfeccionar", empty: "Elige una tarjeta",
+    menu: "Mejora perfección", classes: true, button: "Perfeccionar", empty: "Elige una tarjeta",
     states: [["Éxito", "ok", "up"], ["Fallo", "bad"]], options: [],
     note: "Las gemas de perfección no se venden en el bazar: escribe tú lo que te cuestan.", noFrostale: true,
   },
@@ -55,6 +55,16 @@ const SIMS = {
     ],
     note: "Con cualquiera de los pergaminos, la mitad de los fallos no gasta los materiales. El precio por tirada cuenta el gasto completo.",
   },
+  conchas: {
+    menu: "Mejora de conchas", button: "Mejorar", empty: "Elige el rango de la concha", shell: true,
+    states: [["Éxito", "ok", "up"], ["Fallo gordo", "warn", "down"], ["Fallo", "bad"]],
+    options: [
+      { id: "protect", group: "scroll", label: "Pergamino de protección", item: () => 13448, saves: 1 },
+      { id: "strong", group: "scroll", label: "Pergamino poderoso (+3 % de éxito, mitad de oro)", item: () => 13589, saves: 1, keeps: 2, half: [GOLD], plus: 3 },
+      { id: "divine", group: "scroll", label: "Mejora divina (éxito seguro)", item: () => 13590, saves: 1, sure: true },
+    ],
+    note: "Se sortea qué rango sube, con dos mejoras como mucho en cada uno. Si sale uno que ya las tiene, es un fallo: por eso el éxito baja cuantos más rangos completes. Con el pergamino poderoso, la mitad de los fallos no gasta los materiales.",
+  },
   tatuajes: {
     menu: "Tatuajes", button: "Mejorar", empty: "Elige un tatuaje",
     states: [["Éxito", "ok", "up"], ["Fallo gordo", "warn", "down"], ["Fallo", "bad"]],
@@ -70,6 +80,23 @@ const SIMS = {
   },
   crafteo: { menu: "Crafteo", empty: "Elige qué fabricar", craft: true, noFrostale: true, options: [], states: [] },
 };
+
+// Las tarjetas de cada clase, de la SP1 en adelante. Las que no están aquí no son de ninguna.
+const SP_CLASSES = [
+  ["Espadachín", [901, 902, 909, 910, 4500, 4497, 4493, 4489, 4581, 8521, 8712, 8889]],
+  ["Arquero", [903, 904, 911, 912, 4501, 4498, 4492, 4488, 4582, 8522, 8713, 8890]],
+  ["Mago", [905, 906, 913, 914, 4502, 4499, 4491, 4487, 4583, 8523, 8714, 8891]],
+  ["Artista marcial", [4486, 4485, 4437, 4532, 4580, 8524, 8715, 8892]],
+];
+
+// En los datos van agrupadas por los materiales que piden: aquí, por clase. Devuelve [clase, [[tarjeta, materiales]]].
+export function byClass(groups) {
+  const types = new Map(groups.flatMap(([, type, list]) => list.map((v) => [v, type])));
+  const classed = new Set(SP_CLASSES.flatMap(([, list]) => list));
+  return [...SP_CLASSES, ["Sin clase", [...types.keys()].filter((v) => !classed.has(v))]]
+    .map(([name, list]) => [name, list.filter((v) => types.has(v)).map((v) => [v, types.get(v)])])
+    .filter(([, list]) => list.length);
+}
 
 // Como replaceChildren, pero salta los huecos (null).
 const put = (box, ...children) => box.replaceChildren(...children.filter((c) => c != null));
@@ -167,6 +194,23 @@ export function withBonus(chances, factor) {
   return [win, ...chances.slice(1).map((c) => (rest ? c * (100 - win) / rest : 0))];
 }
 
+// ---- conchas: cada mejora va a la opción de un rango, que se sortea
+const GRADES = ["C", "B", "A", "S"];
+
+// Lo que pesa cada rango en el sorteo. Los que la concha no tiene van para el más alto que tenga.
+export function gradeWeights(row, type) {
+  const top = GRADES.indexOf(type);
+  return row.map((w, i) => (i > top ? 0 : i === top ? row.slice(i).reduce((a, b) => a + b, 0) : w));
+}
+
+// Los rangos en los que caen las mejoras si se pone el nivel a mano.
+export function shellOrder(type, level) {
+  const top = GRADES.indexOf(type);
+  return ["B", "C", "B", "C", "A", "S", "A", "S"].filter((g) => GRADES.indexOf(g) <= top).slice(0, level);
+}
+
+const openWeights = (level, st) => gradeWeights(level.w, st.type).map((w, i) => (st.shell.filter((g) => g === GRADES[i]).length < 2 ? w : 0));
+
 export function pickState(chances, random = Math.random()) {
   let sum = 0;
   for (let i = 0; i < chances.length; i++) {
@@ -206,6 +250,13 @@ export function roll(sim, levels, st, random = Math.random) {
   st.misses = need && state ? Math.min(need, st.misses + 1) : 0;
   const saved = options.some((o) => o.saves === state);
   const effect = saved ? "" : sim.states[state][2] || "";
+  let grade = "";
+  if (sim.shell && effect === "up") {
+    const weights = openWeights(level, st);
+    const sum = weights.reduce((a, b) => a + b, 0);
+    grade = GRADES[pickState(weights.map((w) => w * 100 / sum), random())];
+    st.shell.push(grade);
+  } else if (sim.shell && effect === "down") grade = st.shell.pop(); // se pierde la última mejora
   if (effect === "up") st.level++;
   else if (effect === "down") st.level = Math.max(0, st.level - 1);
   else if (effect === "lost") { st.level = 0; st.misses = 0; }
@@ -213,12 +264,22 @@ export function roll(sim, levels, st, random = Math.random) {
     if (fix?.fixes === state) spend(fix.item(st.level), 1);
     else st.broken = true;
   }
-  return { state, saved, effect, kept, sure };
+  return { state, saved, effect, kept, sure, grade };
 }
 
-function chancesOf(sim, level, st) {
-  const bonus = sim.options.find((o) => st.used.has(o.id) && o.bonus)?.bonus || 0;
-  return withBonus(level.p, (1 + (st.event ? st.eventPct : 0) / 100) * (1 + bonus / 100));
+export function chancesOf(sim, level, st) {
+  const used = sim.options.filter((o) => st.used.has(o.id));
+  if (used.some((o) => o.sure)) return level.p.map((_, i) => (i ? 0 : 100));
+  let base = level.p;
+  if (sim.shell) {
+    // Si el sorteo cae en un rango completo, lo que era éxito pasa a ser un fallo normal.
+    const win = base[0] * openWeights(level, st).reduce((a, b) => a + b, 0) / 100;
+    base = [win, base[1], base[2] + base[0] - win];
+  }
+  const bonus = used.find((o) => o.bonus)?.bonus || 0;
+  const chances = withBonus(base, (1 + (st.event ? st.eventPct : 0) / 100) * (1 + bonus / 100));
+  const plus = used.find((o) => o.plus)?.plus || 0;
+  return plus && chances[0] ? withBonus(chances, (chances[0] + plus) / chances[0]) : chances;
 }
 
 // Lo que gasta una tirada: oro y objetos, con los pergaminos elegidos. La mitad del pergamino y la de Frostale se suman, redondeando hacia arriba.
@@ -349,7 +410,11 @@ export class Optimizer {
 
   get sim() { return SIMS[this.key]; }
   get st() { return this.states[this.key]; }
-  get levels() { return this.sim.craft ? [] : data[this.key].niveles; }
+  get levels() {
+    if (this.sim.craft) return [];
+    const { niveles } = data[this.key];
+    return this.sim.shell ? niveles.slice(0, (GRADES.indexOf(this.st.type) + 1) * 2) : niveles;
+  }
   get level() { return this.levels[this.st.level]; } // sin nivel: ya está al máximo
   get serverId() { return Number(this.view.f.server.value); }
 
@@ -371,6 +436,7 @@ export class Optimizer {
       if (key === "crafteo") st.tier = 80;
       else st.type = data[key].grupos?.[0][1] || "0";
       if (key === "perfeccion") st.points = PERFECTION_STATS.map(() => 0);
+      if (this.sim.shell) { st.shell = []; st.subject = data[key].grupos[0][2][0][0]; }
       st.target = this.levels.length;
     }
     this.st.frostale = this.frostale;
@@ -482,11 +548,18 @@ export class Optimizer {
       } });
       return el("label", { class: "op-check" }, boxes[o.id], el("span", { text: o.label }));
     };
+    this.gradeInputs = sim.shell ? GRADES.slice(0, GRADES.indexOf(st.type) + 1).map((g) => [g, number(0, 0, 2, (n) => {
+      st.shell = [...st.shell.filter((x) => x !== g), ...Array(n).fill(g)];
+      st.level = st.shell.length;
+      this.say("");
+      this.render();
+    })]) : [];
     const column = (title, ...children) => el("div", {}, el("b", { text: title }), ...children);
     put(this.settings,
       column("Ajustes", el("label", { class: "op-check" }, "Nivel +", this.levelInput),
         this.brokenBox ? el("label", { class: "op-check" }, this.brokenBox, sim.brokenLabel) : null),
       column("Al pulsar el botón", mode("one", "1 tirada"), mode("many", this.manyLabel), mode("until", "Hasta alcanzar +", this.targetInput)),
+      sim.shell ? column("Mejoras de cada rango", ...this.gradeInputs.map(([g, input]) => el("label", { class: "op-check" }, `${g} +`, input))) : null,
       sim.options.length ? column("Usar objeto", ...sim.options.map(optionRow)) : null,
       column("Evento", el("label", { class: "op-check" }, el("input", { type: "checkbox", checked: st.event, onchange: (e) => { st.event = e.target.checked; this.render(); } }),
         "+", number(st.eventPct, 0, 500, (n) => { st.eventPct = n; this.render(); }), "% de éxito")));
@@ -494,6 +567,7 @@ export class Optimizer {
 
   renderLevel() {
     this.levelInput.value = String(this.st.level);
+    for (const [g, input] of this.gradeInputs) input.value = String(this.st.shell.filter((x) => x === g).length);
     if (this.brokenBox) this.brokenBox.checked = this.st.broken;
     this.manyLabel.textContent = `Los intentos elegidos (${fmt.format(this.st.tries)})`;
   }
@@ -517,6 +591,26 @@ export class Optimizer {
         ...kinds.map((k) => el("div", { class: "op-group" }, el("div", { class: "muted small", text: k }), el("div", { class: "op-items" }, list.filter((r) => r.tipo === k).map(item)))));
       return;
     }
+    if (sim.shell) {
+      // El rango más alto de sus opciones marca hasta dónde se puede mejorar.
+      const pick = (subject, type) => {
+        st.type = type;
+        st.level = Math.min(st.level, this.levels.length);
+        st.target = this.levels.length;
+        this.resetPoints();
+        this.renderSettings();
+        choose(subject, type);
+      };
+      this.picker.body.replaceChildren(el("div", { class: "op-group" }, el("div", { class: "muted small", text: "Rango más alto de las opciones de la concha" }),
+        el("div", { class: "op-items" }, data[this.key].grupos.map(([, type, [[subject, icon]]]) =>
+          el("button", { type: "button", class: `op-item${st.subject === subject ? " on" : ""}`, "aria-pressed": String(st.subject === subject), onclick: () => pick(subject, type) },
+            iconEl(icon), el("span", {}, el("span", { text: subject }), el("span", { class: "muted small", text: `Hasta +${(GRADES.indexOf(type) + 1) * 2}` })))))));
+      return;
+    }
+    if (sim.classes) {
+      this.picker.body.replaceChildren(...byClass(data[this.key].grupos).map(([name, list]) => group(name, list.map(([v, type]) => cell(v, type)))));
+      return;
+    }
     this.picker.body.replaceChildren(...data[this.key].grupos.map(([name, type, list]) => group(name, list.map((entry) => cell(entry, type)))));
   }
 
@@ -526,7 +620,9 @@ export class Optimizer {
     this.st.tone = tone;
   }
 
+  // Los puntos de perfección y las mejoras de cada rango de la concha, al cambiar el nivel a mano.
   resetPoints() {
+    if (this.sim.shell) this.st.shell = shellOrder(this.st.type, this.st.level);
     if (this.st.points) this.st.points = PERFECTION_STATS.map(() => 0);
   }
 
@@ -557,7 +653,7 @@ export class Optimizer {
     if (!last) this.say(`${sim.brokenLabel}: marca el objeto que lo repara o quita la casilla para seguir.`, "warn");
     else if (done === 1) {
       const [label, tone] = sim.states[last.state];
-      this.say(`${last.sure ? "Éxito garantizado" : label}${last.effect === "up" ? `: ahora está a +${st.level}` : last.saved ? ": el pergamino lo ha evitado" : last.effect === "lost" ? ": el objeto se ha destruido" : last.effect === "down" ? `: baja a +${st.level}` : ""}${last.kept ? ". Los materiales no se han gastado" : ""}.`, tone);
+      this.say(`${last.sure ? "Éxito garantizado" : label}${last.effect === "up" ? `: ahora está a +${st.level}` : last.saved ? ": el pergamino lo ha evitado" : last.effect === "lost" ? ": el objeto se ha destruido" : last.effect === "down" ? `: baja a +${st.level}` : ""}${last.grade ? ` (rango ${last.grade})` : ""}${last.kept ? ". Los materiales no se han gastado" : ""}.`, tone);
     } else {
       const summary = sim.states.map(([label], i) => (counts[i] ? `${label}: ${fmt.format(counts[i])}` : "")).filter(Boolean).join(" · ");
       this.say(`${fmt.format(done)} tiradas. ${summary}.${last.effect === "lost" ? " El objeto se ha destruido." : ""}`, last.effect === "lost" || st.broken ? "warn" : "ok");

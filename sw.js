@@ -1,7 +1,7 @@
 // Service worker: guarda la interfaz para que la app se instale y abra rápido.
 // Las consultas al bazar (nosbazar.com) van siempre por la red.
-const CACHE = "bazar-nostale-v46";
-const SHELL = ["./", "index.html", "styles.css", "app.js", "bazar.js", "avisos.js", "actualizar.js", "optimizar.js", "ruleta.js", "hadas.js", "paginas.js", "iconos.js", "cambios.js", "manifest.webmanifest", "icons/logo.png", "icons/icon-192.png", "icons/icon-512.png", "datos/objetos.json", "datos/iconos.png", "datos/optimizacion.json", "datos/cambios.txt", "exe/Version.cs"];
+const CACHE = "bazar-nostale-v69";
+const SHELL = ["./", "index.html", "styles.css", "app.js", "bazar.js", "avisos.js", "actualizar.js", "optimizar.js", "ruleta.js", "hadas.js", "paginas.js", "puntos.js", "golpe.js", "captura.js", "ventana.js", "compartir.js", "dano.js", "iconos.js", "cambios.js", "manifest.webmanifest", "icons/logo.png", "icons/icon-192.png", "icons/icon-512.png", "datos/objetos.json", "datos/iconos.png", "datos/perfeccion.png", "datos/dano.json", "datos/nosapki.json", "datos/optimizacion.json", "datos/cambios.txt", "exe/Version.cs"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

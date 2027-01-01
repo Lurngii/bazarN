@@ -423,8 +423,8 @@ async function writeSaved(meta, items) {
 
 // ---------------------------------------------------------------- nombres e iconos
 // La app lleva los suyos (carpeta datos, creada con actualizar-datos.bat); a la API solo se le piden los que falten.
-const ICON_CELL = 36;
-const ICON_SHEET = "datos/iconos.png";
+export const ICON_CELL = 36;
+export const ICON_SHEET = "datos/iconos.png";
 // mobs: mascotas (1), compañeros (2) y demás personajes; sps, partnerSps y mounts: objetos que van dentro de otros.
 const local = { ready: false, items: {}, cols: 1, icons: new Map(), mobs: {}, sps: {}, partnerSps: [], mounts: [] };
 const localReady = fetch("datos/objetos.json")
@@ -461,11 +461,16 @@ function sharpen(span, n, x, y) {
   sharpener.postMessage({ n, x, y, cell: ICON_CELL, url: new URL(ICON_SHEET, location.href).href });
 }
 
+// Dónde está un icono en la lámina: [x, y]; null si no está.
+export function iconPlace(id) {
+  const n = local.icons.get(id);
+  return n == null ? null : [(n % local.cols) * ICON_CELL, Math.floor(n / local.cols) * ICON_CELL];
+}
+
 function iconEl(id) {
   const n = local.icons.get(id);
   if (n != null) {
-    const x = (n % local.cols) * ICON_CELL;
-    const y = Math.floor(n / local.cols) * ICON_CELL;
+    const [x, y] = iconPlace(id);
     const span = el("span", { class: "bz-icon", style: `background: #111517 url("${ICON_SHEET}") -${x}px -${y}px no-repeat` });
     sharpen(span, n, x, y);
     return span;
@@ -710,19 +715,72 @@ function itemNames() {
   return names;
 }
 
-// Lo que solo existe dentro de otro objeto se sugiere en su categoría, que es donde se busca.
-// Los que contienen todas las palabras; delante, los que empiezan igual y después los que tienen una palabra que empieza así.
-function suggestNames(text, category = 0) {
+// De una lista con nombre (n) y nombre normalizado (key), los que contienen todas las palabras;
+// delante, los que empiezan igual y después los que tienen una palabra que empieza así.
+export function matchNames(list, text) {
   const query = norm(text).trim();
   if (query.length < MIN_SUGGEST) return [];
   const words = query.split(/\s+/);
   const rank = (key) => (key.startsWith(query) ? 0 : ` ${key}`.includes(` ${query}`) ? 1 : 2);
-  return [...itemNames().values()]
-    .filter(({ key, vnums, inside }) => (vnums.length || inside?.has(category)) && words.every((w) => key.includes(w)))
+  return list.filter(({ key }) => words.every((w) => key.includes(w)))
     .map((e) => [rank(e.key), e])
     .sort(([a, x], [b, y]) => a - b || byName.compare(x.n, y.n))
     .slice(0, MAX_SUGGEST)
     .map(([, e]) => e);
+}
+
+// Lista de sugerencias bajo un campo de texto, con ratón y teclado. id: el de la lista; find(texto): qué sugerir; row(e): lo que se ve; choose(e): al elegir una.
+// Devuelve { box, open, close }: box es el campo con su lista.
+export function suggestField(input, { id, label, listLabel, find, row, choose }) {
+  const list = el("div", { class: "bz-suggest hidden", id, role: "listbox", "aria-label": listLabel });
+  let found = [];
+  let active = -1;
+  const close = () => {
+    list.classList.add("hidden");
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+    active = -1;
+  };
+  const mark = (i) => {
+    active = i;
+    [...list.children].forEach((o, n) => o.setAttribute("aria-selected", String(n === i)));
+    if (i < 0) { input.removeAttribute("aria-activedescendant"); return; }
+    input.setAttribute("aria-activedescendant", `${id}${i}`);
+    list.children[i].scrollIntoView({ block: "nearest" });
+  };
+  const pick = (e) => { choose(e); close(); };
+  const open = () => {
+    found = input.disabled ? [] : find(input.value);
+    if (!found.length) { close(); return; }
+    list.replaceChildren(...found.map((e, i) => el("div", { class: "bz-suggest-item", id: `${id}${i}`, role: "option", "aria-selected": "false",
+      onpointerdown: (ev) => ev.preventDefault(), onclick: () => pick(e) }, row(e))));
+    list.classList.remove("hidden");
+    list.scrollTop = 0;
+    input.setAttribute("aria-expanded", "true");
+    mark(-1);
+  };
+  for (const [k, v] of Object.entries({ role: "combobox", "aria-label": label, "aria-autocomplete": "list", "aria-controls": id, "aria-expanded": "false" })) input.setAttribute(k, v);
+  input.addEventListener("keydown", (e) => {
+    const shown = !list.classList.contains("hidden");
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!shown) { open(); return; }
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      mark(active < 0 && step < 0 ? found.length - 1 : (active + step + found.length) % found.length);
+    } else if (e.key === "Enter" && shown) {
+      // Con una sugerencia marcada, Intro la elige; si no, se queda el texto tal cual.
+      if (active >= 0) { e.preventDefault(); pick(found[active]); } else close();
+    } else if (e.key === "Escape" && shown) {
+      e.preventDefault();
+      close();
+    }
+  });
+  return { box: el("div", { class: "bz-multi-anchor" }, input, list), open, close };
+}
+
+// Lo que solo existe dentro de otro objeto se sugiere en su categoría, que es donde se busca.
+function suggestNames(text, category = 0) {
+  return matchNames([...itemNames().values()].filter(({ vnums, inside }) => vnums.length || inside?.has(category)), text);
 }
 
 // Palabras que no distinguen un objeto de otro.
@@ -895,59 +953,21 @@ export class BazarView {
   // ---- nombre con sugerencias. Al elegir una se busca solo ese objeto; si se escribe y no se elige, todo lo que contenga el texto.
   makeNameField() {
     const f = this.f;
-    let found = [];
-    let active = -1;
-    f.nameList = el("div", { class: "bz-suggest hidden", id: "bzNames", role: "listbox", "aria-label": "Objetos que coinciden" });
     f.nameNote = el("span", { class: "bz-exact small hidden", });
-    const close = () => {
-      f.nameList.classList.add("hidden");
-      f.name.setAttribute("aria-expanded", "false");
-      f.name.removeAttribute("aria-activedescendant");
-      active = -1;
-    };
-    const mark = (i) => {
-      active = i;
-      [...f.nameList.children].forEach((o, n) => o.setAttribute("aria-selected", String(n === i)));
-      if (i < 0) { f.name.removeAttribute("aria-activedescendant"); return; }
-      f.name.setAttribute("aria-activedescendant", `bzName${i}`);
-      f.nameList.children[i].scrollIntoView({ block: "nearest" });
-    };
-    const choose = (e) => {
-      f.name.value = e.n;
-      this.setExact(true);
-      this.markStale();
-      close();
-    };
-    const open = () => {
-      found = f.name.disabled ? [] : suggestNames(f.name.value, this.category);
-      if (!found.length) { close(); return; }
-      f.nameList.replaceChildren(...found.map((e, i) => el("div", { class: "bz-suggest-item", id: `bzName${i}`, role: "option", "aria-selected": "false",
-        onpointerdown: (ev) => ev.preventDefault(), onclick: () => choose(e) }, iconEl(e.i), el("span", { text: e.n }),
-          e.inside?.has(this.category) ? el("span", { class: "muted small bz-suggest-note", text: `${e.vnums.length ? "y " : ""}en ${HOLDER_CATEGORIES[this.category][0]}` }) : null)));
-      f.nameList.classList.remove("hidden");
-      f.nameList.scrollTop = 0;
-      f.name.setAttribute("aria-expanded", "true");
-      mark(-1);
-    };
-    for (const [k, v] of Object.entries({ role: "combobox", "aria-label": "Nombre", "aria-autocomplete": "list", "aria-controls": "bzNames", "aria-expanded": "false" })) f.name.setAttribute(k, v);
+    const { box, open, close } = suggestField(f.name, {
+      id: "bzNames", label: "Nombre", listLabel: "Objetos que coinciden",
+      find: (text) => suggestNames(text, this.category),
+      row: (e) => [iconEl(e.i), el("span", { text: e.n }),
+        e.inside?.has(this.category) ? el("span", { class: "muted small bz-suggest-note", text: `${e.vnums.length ? "y " : ""}en ${HOLDER_CATEGORIES[this.category][0]}` }) : null],
+      choose: (e) => {
+        f.name.value = e.n;
+        this.setExact(true);
+        this.markStale();
+      },
+    });
     f.name.addEventListener("input", () => { this.setExact(false); this.markStale(); open(); });
     f.name.addEventListener("blur", close);
-    f.name.addEventListener("keydown", (e) => {
-      const shown = !f.nameList.classList.contains("hidden");
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        e.preventDefault();
-        if (!shown) { open(); return; }
-        const step = e.key === "ArrowDown" ? 1 : -1;
-        mark(active < 0 && step < 0 ? found.length - 1 : (active + step + found.length) % found.length);
-      } else if (e.key === "Enter" && shown) {
-        // Con una sugerencia marcada, Intro la elige; si no, busca el texto tal cual.
-        if (active >= 0) { e.preventDefault(); choose(found[active]); } else close();
-      } else if (e.key === "Escape" && shown) {
-        e.preventDefault();
-        close();
-      }
-    });
-    return el("div", { class: "bz-field" }, el("span", { text: "Nombre" }), el("div", { class: "bz-multi-anchor" }, f.name, f.nameList), f.nameNote);
+    return el("div", { class: "bz-field" }, el("span", { text: "Nombre" }), box, f.nameNote);
   }
 
   setExact(on) {

@@ -175,6 +175,40 @@ static class Program
         context.Response.StatusCode = 204;
     }
 
+    const int MaxImage = 40 * 1024 * 1024;
+
+    // Devuelve el texto de la captura que manda la página; solo desde la propia app, igual que los avisos.
+    static void ReadImage(HttpListenerContext context)
+    {
+        HttpListenerRequest request = context.Request;
+        if (request.HttpMethod != "POST" || request.Headers["Origin"] != Url.TrimEnd('/') || request.Headers["X-Bazar-Leer"] != "1"
+            || request.ContentLength64 <= 0 || request.ContentLength64 > MaxImage)
+        {
+            context.Response.StatusCode = 403;
+            return;
+        }
+        string text;
+        try
+        {
+            using (MemoryStream image = new MemoryStream())
+            {
+                request.InputStream.CopyTo(image);
+                text = Reader.Read(image.ToArray());
+            }
+        }
+        catch (Exception e)
+        {
+            // Sin Windows 10 o sin el idioma instalado.
+            context.Response.StatusCode = 500;
+            text = "No he podido leer la captura: " + e.GetBaseException().Message;
+        }
+        byte[] data = Encoding.UTF8.GetBytes(text);
+        context.Response.ContentType = "text/plain; charset=utf-8";
+        context.Response.Headers["Cache-Control"] = "no-store";
+        context.Response.ContentLength64 = data.Length;
+        context.Response.OutputStream.Write(data, 0, data.Length);
+    }
+
     // La app ya está abierta (otra ventana del .exe o servir.bat): basta con abrir otra ventana.
     static bool AlreadyServing()
     {
@@ -207,9 +241,10 @@ static class Program
         try
         {
             string path = context.Request.Url.AbsolutePath.TrimStart('/');
-            if (path == "aviso" || path == "actualizacion")
+            if (path == "aviso" || path == "actualizacion" || path == "leer")
             {
                 if (path == "aviso") Alert(context);
+                else if (path == "leer") ReadImage(context);
                 else Update(context);
                 context.Response.Close();
                 return;

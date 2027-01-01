@@ -5,6 +5,8 @@ import { GRADE_COLORS, RARE_COLORS, RARE_NAMES, apiSearch, dbSetting, el, fmt, g
 import { parsePrice } from "./avisos.js";
 import { Wheel } from "./ruleta.js";
 import { EXTRAS, Fairy } from "./hadas.js";
+import { SpPoints } from "./puntos.js";
+import { Damage } from "./dano.js";
 
 const GOLD = 1046;
 const SHELL_UNDO = 13447;         // Abrillantador de mejoras de conchas
@@ -14,6 +16,7 @@ const GROUP = 30;                 // materiales que se piden juntos a NosBazar
 const RETRIES = 3;                // si NosBazar rechaza una petición
 const MAX_PAGES = 10;             // páginas por material: con más ofertas que esas, se usa la última vista
 const MAX_ROLLS = 100000;         // tope de tiradas al optimizar «hasta alcanzar»
+// En el orden de la ventana del juego, que es también el de los iconos de datos/perfeccion.png. El número, su peso en el sorteo.
 const PERFECTION_STATS = [["Ataque", 3], ["Defensa", 3], ["Elemento", 3], ["HP/MP", 3], ["Res. fuego", 1], ["Res. agua", 1], ["Res. luz", 1], ["Res. tinieblas", 1]];
 
 // Almas brillantes y sus equivalentes de dragón (de +0 a +15): con pergamino protector solo se gastan al acertar.
@@ -443,10 +446,11 @@ export function pityCost(sim, levels, index, st) {
 
 // ---------------------------------------------------------------- ventana
 export class Optimizer {
-  // places: root y wheelRoot, los huecos de los botones; page y wheelPage, los de las páginas. La NosRueda va aparte pero comparte los precios.
+  // places: root y wheelRoot, los huecos de los botones; page, wheelPage, pointsPage, damagePage y materialsPage, los de las páginas. La NosRueda va aparte pero comparte los precios.
   constructor(view, places, pages) {
     this.view = view;
     this.page = places.page;
+    this.materialsPage = places.materialsPage;
     this.pages = pages;
     this.states = {};              // lo que hay puesto en cada simulador
     this.prices = {};              // «servidor|objeto» → { p: precio } y, si es de NosBazar, t: cuándo, q: para cuántos, few: los que había si no bastaban
@@ -467,14 +471,10 @@ export class Optimizer {
     }).catch((e) => console.warn("No puedo leer los precios guardados:", e));
   }
 
-  build({ root, wheelRoot, wheelPage }) {
-    this.menu = el("div", { class: "op-menu card hidden", role: "menu" }, Object.entries(SIMS).map(([key, sim]) =>
-      el("button", { type: "button", class: "ghost", role: "menuitem", text: sim.menu, onclick: () => { this.toggleMenu(false); this.pages.go(key); } })));
-    this.menuButton = el("button", { type: "button", class: "op-open", "aria-haspopup": "menu", "aria-expanded": "false", text: "⚒ Optimizar ▾", onclick: () => this.toggleMenu(this.menu.classList.contains("hidden")) });
-    const wrap = el("div", { class: "op-menu-wrap" }, this.menuButton, this.menu);
-    document.addEventListener("click", (e) => { if (!wrap.contains(e.target)) this.toggleMenu(false); });
-    wrap.addEventListener("keydown", (e) => { if (e.key === "Escape") { this.toggleMenu(false); this.menuButton.focus(); } });
-
+  build({ root, wheelRoot, wheelPage, pointsPage, damagePage }) {
+    const optimize = this.dropMenu("⚒ Optimizar ▾", Object.entries(SIMS).map(([key, sim]) => [key, sim.menu]));
+    const simulate = this.dropMenu("⚔ Simulación ▾", [["puntos", "Puntos de SP"], ["dano", "Daño PvE"]]);
+    this.menus = { optimize, simulate };
     const pane = (title, ...children) => {
       const head = el("div", { class: "op-title", text: title });
       const body = el("div", { class: "op-body" }, ...children);
@@ -501,7 +501,7 @@ export class Optimizer {
     this.pricePane = pane("Precios", this.server,
       el("label", { class: "op-check op-frostale", title: "Quita del coste los materiales que ya tienes" }, this.discountBox, el("b", { text: "Descontar lo que tengo" })),
       this.rowsBox, this.progressBox(),
-      el("div", { class: "row" }, this.reload, el("button", { type: "button", text: "Todos los materiales", onclick: () => this.openMaterials() })),
+      el("div", { class: "row" }, this.reload, el("button", { type: "button", text: "Todos los materiales", onclick: () => this.pages.go("materiales") })),
       el("label", { class: "op-tries" }, this.triesLabel, this.tries),
       el("div", { class: "op-total" }, this.oneLabel, this.oneTotal),
       el("div", { class: "op-total big" }, this.allLabel, this.allTotal), this.missing);
@@ -530,16 +530,23 @@ export class Optimizer {
     this.listFilter = el("input", { type: "search", placeholder: "Buscar en todas las secciones", "aria-label": "Buscar materiales por nombre en todas las secciones", oninput: () => this.filterMaterials() });
     this.listTabs = el("div", { class: "av-tabs", role: "group", "aria-label": "Secciones" });
     this.listBody = el("div", { class: "op-list-body" });
-    this.listDialog = el("dialog", { class: "bz-dialog op-dialog op-materials card", onclose: () => { if (this.shown) this.render(); } },
-      el("div", { class: "av-head" }, el("b", { text: "⚒ Materiales y precios" }), el("span", { class: "spacer" }), el("button", { type: "button", text: "Cerrar", onclick: () => this.listDialog.close() })),
+    this.back = el("button", { type: "button", onclick: () => this.pages.go(this.key) });
+    this.materialsPage.append(
+      el("div", { class: "av-head" }, el("b", { text: "⚒ Materiales y precios" }), el("span", { class: "spacer" }), this.back),
       this.listServer,
       el("div", { class: "row" }, this.listFilter, el("button", { type: "button", class: "primary", title: "Busca todos en NosBazar y sustituye los precios que haya", text: "↻ Actualizar todos", onclick: () => this.updatePrices(this.allSellable()) })),
       this.progressBox(), this.listTabs, this.listBody);
-    root.append(el("button", { type: "button", class: "op-open", text: "Materiales y precios", onclick: () => this.openMaterials() }), wrap, this.listDialog);
+    const materials = el("button", { type: "button", class: "op-open", text: "Materiales y precios", onclick: () => this.pages.go("materiales") });
+    root.append(materials, optimize.wrap, simulate.wrap);
     this.wheel = new Wheel(this, wheelRoot, wheelPage);
     for (const key of Object.keys(SIMS)) this.pages.add(key, { box: this.page, open: () => this.open(key) });
     this.pages.add("nosrueda", { box: wheelPage, open: () => this.openWheel(), close: () => this.wheel.finish() });
-    this.pages.link(this.menuButton, Object.keys(SIMS));
+    this.points = new SpPoints(pointsPage);
+    this.pages.add("puntos", { box: pointsPage });
+    this.damage = new Damage(damagePage);
+    this.pages.add("dano", { box: damagePage, open: () => this.damage.open() });
+    this.pages.add("materiales", { box: this.materialsPage, open: () => this.openMaterials() });
+    this.pages.link(materials, ["materiales"]);
     this.pages.link(this.wheel.button, ["nosrueda"]);
   }
 
@@ -552,9 +559,20 @@ export class Optimizer {
     return true;
   }
 
-  toggleMenu(open) {
-    this.menu.classList.toggle("hidden", !open);
-    this.menuButton.setAttribute("aria-expanded", String(open));
+  // Un desplegable de la cabecera que lleva a páginas: entries es [página, texto]. Queda marcado cuando se está en una de ellas.
+  dropMenu(text, entries) {
+    const toggle = (open) => {
+      menu.classList.toggle("hidden", !open);
+      button.setAttribute("aria-expanded", String(open));
+    };
+    const menu = el("div", { class: "op-menu card hidden", role: "menu" }, entries.map(([key, label]) =>
+      el("button", { type: "button", class: "ghost", role: "menuitem", text: label, onclick: () => { toggle(false); this.pages.go(key); } })));
+    const button = el("button", { type: "button", class: "op-open", "aria-haspopup": "menu", "aria-expanded": "false", text, onclick: () => toggle(menu.classList.contains("hidden")) });
+    const wrap = el("div", { class: "op-menu-wrap" }, button, menu);
+    document.addEventListener("click", (e) => { if (!wrap.contains(e.target)) toggle(false); });
+    wrap.addEventListener("keydown", (e) => { if (e.key === "Escape") { toggle(false); button.focus(); } });
+    this.pages.link(button, entries.map(([key]) => key));
+    return { wrap, button, menu };
   }
 
   get sim() { return SIMS[this.key]; }
@@ -684,9 +702,17 @@ export class Optimizer {
       sim.shell && st.level ? el("div", { class: "row op-tools" },
         el("button", { type: "button", disabled: st.undone, title: st.undone ? "No se puede usar dos veces seguidas: antes hay que volver a mejorar" : "Gasta 1 Abrillantador de mejoras de conchas", text: "Quitar la última mejora", onclick: () => this.undoShell(false) }),
         el("button", { type: "button", title: "Gasta 1 Limpiador de mejoras de conchas", text: "Volver a +0", onclick: () => this.undoShell(true) })) : null,
-      st.points ? el("div", { class: "op-points" }, PERFECTION_STATS.map(([label], i) => el("div", {}, el("span", { class: "muted", text: label }), el("b", { text: `+${st.points[i]}` })))) : null,
+      st.points ? this.pointsBox() : null,
       sim.bet && chances ? this.betBox(chances[0]) : null,
       sim.note ? el("div", { class: "muted small", text: sim.note }) : null);
+  }
+
+  // Los totales de perfección, colocados como en el juego: dos filas de cuatro iconos. Entre paréntesis, porque allí van así junto a los de optimización.
+  pointsBox() {
+    const { points } = this.st;
+    return el("div", { class: "pf-stats" }, PERFECTION_STATS.map(([label], i) => el("div", { class: "pf-stat", title: label },
+      el("span", { class: "pf-icon", role: "img", "aria-label": label, style: `background-position:${i * 100 / (PERFECTION_STATS.length - 1)}% 0` }),
+      el("b", { class: "pf-value", text: `(+${points[i]})` }))));
   }
 
   // Las opciones de concha que lleva ahora el equipo de héroe.
@@ -845,7 +871,7 @@ export class Optimizer {
     if (this.sim.shell) { this.st.shell = shellOrder(this.st.type, this.st.level); this.st.undone = false; }
     if (this.sim.bet) this.rollShells();
     if (this.sim.fairy) this.fairy.reset();
-    if (this.st.points) this.st.points = PERFECTION_STATS.map(() => 0);
+    if (this.st.points) this.st.points.fill(0);
   }
 
   // El abrillantador quita la última mejora (no dos veces seguidas) y el limpiador, todas.
@@ -865,7 +891,8 @@ export class Optimizer {
   addPoints(level) {
     const { points } = this.st;
     const bag = PERFECTION_STATS.flatMap(([, weight], i) => (points[i] < 50 ? Array(weight).fill(i) : []));
-    if (bag.length) points[bag[Math.floor(Math.random() * bag.length)]] += level > 80 ? 3 + Math.floor(Math.random() * 3) : level > 60 ? 2 : 1;
+    if (!bag.length) return;
+    points[bag[Math.floor(Math.random() * bag.length)]] += level > 80 ? 3 + Math.floor(Math.random() * 3) : level > 60 ? 2 : 1;
   }
 
   run() {
@@ -1229,7 +1256,7 @@ export class Optimizer {
   // Tras cambiar un precio desde fuera de las filas: se repasa lo que esté abierto.
   pricesChanged() {
     if (this.shown && this.key) { this.renderPrices(); this.renderStatsIfNeeded(); }
-    if (this.listDialog.open) for (const row of this.listRows) this.fillRow(row);
+    if (!this.materialsPage.classList.contains("hidden")) for (const row of this.listRows) this.fillRow(row);
     this.wheel.refresh();
   }
 
@@ -1332,8 +1359,11 @@ export class Optimizer {
     return groups;
   }
 
+  // Prepara la página de materiales. Devuelve si se puede enseñar.
   async openMaterials() {
-    if (!await this.prepare()) return;
+    if (!await this.prepare()) return false;
+    this.back.classList.toggle("hidden", !this.key);
+    if (this.key) this.back.textContent = `← ${this.sim.menu}`;
     this.listServer.textContent = this.serverText();
     this.listRows = [];
     this.listGroups = [...this.materials()].filter(([, entries]) => entries.length).map(([name, entries]) => {
@@ -1354,7 +1384,7 @@ export class Optimizer {
     this.listBody.replaceChildren(...this.listGroups.map((g) => g.box));
     this.filterMaterials();
     this.fillRows();
-    if (!this.listDialog.open) this.listDialog.showModal();
+    return true;
   }
 
   // Un material puede estar en varios apartados: se busca una vez, para la cantidad mayor.

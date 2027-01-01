@@ -1,3 +1,27 @@
+# 3.0.0
+- Nuevo menú «Simulación» en la cabecera, con «Puntos de SP» y «Daño PvE». «Optimizar» se queda con las mejoras de objetos.
+- Nuevo simulador «Puntos de SP»: nivel y optimización de la tarjeta, reparto de puntos con lo que cuesta subir 1, estadísticas de SL de las dos armas y la lista entera de bonos.
+- «Puntos de SP» tiene en cuenta la perfección: se escribe debajo del reparto, suma en el valor, sale en la comparación y pasa a «Daño PvE» al traer la SP.
+- «Puntos de SP» permite comparar 2 SP: se rellenan una al lado de la otra, y debajo sale una tabla solo con lo que cambia.
+- Nuevo simulador «Daño PvE»: tu personaje, equipo, hada, SP y habilidad contra cualquier monstruo del juego. Da el daño normal, el crítico y los golpes para matarlo.
+- «Daño PvE» calcula también el daño medio, contando cada resultado posible (crítico y efectos que solo saltan a veces) con su probabilidad.
+- «Daño PvE» lee el equipo desde capturas: se suben, arrastran o pegan, y se puede corregir lo leído antes de usarlo. Solo en el programa de Windows.
+- Se puede subir de una vez el equipo completo: las dos armas con sus runas, el hada y la tarjeta SP. Cada captura va a su sitio.
+- «Daño PvE» enseña los bonos ya aplicados: cuántos puntos de la SP son tuyos y cuántos dan las armas y el resto del equipo, y cuánto del hada es de base. No se suman dos veces.
+- «Daño PvE» separa por bloques, cada uno con su color, las conchas, las runas, las opciones del hada y los efectos propios.
+- «Daño PvE» enseña el equipo como la ventana del juego: al pulsar un hueco se elige el objeto y sus bonos se aplican solos, también los de los conjuntos. A mano solo van las conchas, las runas, las opciones del hada y los puntos de la SP.
+- «Daño PvE» tiene un buscador de títulos que sugiere el nombre mientras escribes, con una casilla para decir si sus SL y su hada ya están en los números que has puesto.
+- «Daño PvE» tiene casillas para la orden heroica, la orden disciplinaria y la medalla conmemorativa.
+- «Daño PvE» deja poner en la armadura las runas que dan puntos de SP de defensa y HP/MP, aunque no elijas la armadura, y salen en el desglose.
+- «Daño PvE» pone todos los objetos de una vez con una captura de la ventana de equipo: los reconoce por su icono. Funciona también en la web.
+- En «Daño PvE» la clase sale sola de las armas y la armadura y, si no la aclaran, de la SP. Con una SP común o sin SP se queda la última.
+- «Daño PvE» tiene un botón «Limpiar todo» que lo deja como al principio, con «Deshacer» por si acaso.
+- «Daño PvE» importa y exporta la configuración con el mismo texto que «Compartir configuración» de NosApki.
+- «Daño PvE» tiene las habilidades pasivas y los efectos de familia, que también pasan al importar y exportar.
+- Al subir la captura de un objeto, «Daño PvE» reconoce cuál es y lo pone en su hueco.
+- «Materiales y precios» tiene su propia página en vez de una ventana emergente, con un botón para volver al último simulador.
+- Mejora de perfección: los totales están colocados como en el juego, en dos filas y con sus iconos.
+
 # 2.2.0
 - Los simuladores y la NosRueda ya no se abren en una ventana emergente: cada uno tiene su propia página, a pantalla completa.
 - Botón «Bazar» en la cabecera para volver. El botón de la página en la que estás queda marcado.

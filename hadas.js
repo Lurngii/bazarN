@@ -457,7 +457,7 @@ export class Fairy {
       el("label", { class: "op-check op-frostale", title: "Quita del coste los materiales que ya tienes" }, discount, el("b", { text: "Descontar lo que tengo" })),
       el("div", { class: "op-prices" }, this.rows.map((r) => r.box)), this.progress,
       el("div", { class: "row" }, el("button", { type: "button", title: "Busca en NosBazar los precios de esta ventana y sustituye los que haya", text: "↻ Actualizar precios", onclick: () => this.op.updatePrices(this.op.windowPrices()) }),
-        el("button", { type: "button", text: "Todos los materiales", onclick: () => this.op.openMaterials() })));
+        el("button", { type: "button", text: "Todos los materiales", onclick: () => this.op.pages.go("materiales") })));
   }
 
   renderSide() {

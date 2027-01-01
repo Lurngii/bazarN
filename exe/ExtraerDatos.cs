@@ -1,5 +1,6 @@
 // Saca los nombres en español y los iconos de los objetos de una instalación de NosTale (solo lee sus archivos)
-// y crea datos\objetos.json y datos\iconos.png, que la app usa en lugar de pedirlos a NosBazar.
+// y crea datos\objetos.json y datos\iconos.png, que la app usa en lugar de pedirlos a NosBazar,
+// y datos\dano.json, con los monstruos, especialistas, equipo y habilidades del simulador de daño.
 // Se compila y ejecuta con actualizar-datos.bat (C# 5).
 // Formatos según el código de NosBazar (https://github.com/hatz2/nosbazar, licencia MIT).
 using System;
@@ -53,6 +54,15 @@ static class ExtraerDatos
             Console.WriteLine(items.Count + " objetos (" + items.Keys.Count(k => !notSellable.Contains(k)) + " se pueden vender en el bazar) y " + icons.Count + " iconos guardados en la carpeta datos.");
             Console.WriteLine(Specialists.Count + " especialistas, " + PartnerCards.Count + " de compañero, " + Mounts.Count + " monturas, "
                 + mobs.Values.Count(m => m.Value == 1) + " mascotas y " + mobs.Values.Count(m => m.Value == 2) + " compañeros.");
+            string tables = Path.Combine(data, "NSgtdData.NOS"), lang = Path.Combine(data, "NSlangData_ES.NOS");
+            List<string> enemies = ReadEnemies(latin.GetString(ReadText(tables, "monster.dat")), ReadNames(latin.GetString(ReadText(lang, "_code_es_monster.txt"))));
+            List<string> skills = ReadSkills(latin.GetString(ReadText(tables, "Skill.dat")), ReadNames(latin.GetString(ReadText(lang, "_code_es_Skill.txt"))));
+            List<string> cards = ReadCards(latin.GetString(ReadText(tables, "Item.dat")), names);
+            List<string> gear = ReadGear(latin.GetString(ReadText(tables, "Item.dat")), names);
+            File.WriteAllText(@"datos\dano.json", "{\"monsters\":[\n" + string.Join(",\n", enemies) + "],\n\"cards\":[\n" + string.Join(",\n", cards)
+                + "],\n\"gear\":[\n" + string.Join(",\n", gear)
+                + "],\n\"skills\":[\n" + string.Join(",\n", skills) + "]}\n", new UTF8Encoding(false));
+            Console.WriteLine(enemies.Count + " monstruos, " + cards.Count + " especialistas, " + gear.Count + " piezas de equipo y " + skills.Count + " habilidades para el simulador de daño.");
             return 0;
         }
         catch (Exception e)
@@ -187,6 +197,147 @@ static class ExtraerDatos
             }
         }
         return mobs;
+    }
+
+    // Las fichas de un archivo de datos: cada clave con sus líneas, ya partidas (la clave va en la posición 0).
+    static IEnumerable<Dictionary<string, List<string[]>>> Records(string text)
+    {
+        Dictionary<string, List<string[]>> record = null;
+        foreach (string line in text.Split(LineBreaks, StringSplitOptions.RemoveEmptyEntries))
+        {
+            string[] p = line.Split(new[] { '\t', ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            if (p.Length < 2) continue;
+            if (p[0] == "VNUM")
+            {
+                if (record != null) yield return record;
+                record = new Dictionary<string, List<string[]>>();
+            }
+            if (record == null) continue;
+            if (!record.ContainsKey(p[0])) record[p[0]] = new List<string[]>();
+            record[p[0]].Add(p);
+        }
+        if (record != null) yield return record;
+    }
+
+    static int Number(Dictionary<string, List<string[]>> record, string key, int at)
+    {
+        int value;
+        return record.ContainsKey(key) && record[key][0].Length > at && int.TryParse(record[key][0][at], out value) ? value : 0;
+    }
+
+    static string NameOf(Dictionary<string, List<string[]>> record, Dictionary<string, string> names)
+    {
+        string name;
+        return record.ContainsKey("NAME") && names.TryGetValue(record["NAME"][0][1], out name) ? name.Replace('^', ' ').Trim() : "";
+    }
+
+    // Monstruos: [número, nombre, nivel, nivel de héroe, raza, tipo, elemento, resistencias a fuego, agua, luz y tinieblas,
+    // nivel, defensas de cerca, de lejos y mágica y mejora de su armadura, 1 si es jefe de mapa, HP de más].
+    // Los repetidos (mismo nombre y mismos datos) salen una sola vez.
+    static List<string> ReadEnemies(string text, Dictionary<string, string> names)
+    {
+        List<string> list = new List<string>();
+        HashSet<string> seen = new HashSet<string>();
+        foreach (Dictionary<string, List<string[]>> r in Records(text))
+        {
+            string name = NameOf(r, names);
+            int level = Number(r, "LEVEL", 1), race = Number(r, "RACE", 1);
+            if (name == "" || level == 0 || race > 8) continue;
+            string row = Quote(name) + "," + string.Join(",", new[] { level, Number(r, "RACE", 3), race, Number(r, "RACE", 2), Number(r, "ATTRIB", 1),
+                Number(r, "ATTRIB", 3), Number(r, "ATTRIB", 4), Number(r, "ATTRIB", 5), Number(r, "ATTRIB", 6),
+                Number(r, "ARMOR", 1), Number(r, "ARMOR", 2), Number(r, "ARMOR", 3), Number(r, "ARMOR", 4), Number(r, "AINFO", 2),
+                (Number(r, "ETC", 1) & 0x40000000) != 0 ? 1 : 0, Number(r, "HP/MP", 1) });
+            if (seen.Add(row)) list.Add("[" + Number(r, "VNUM", 1) + "," + row + "]");
+        }
+        return list;
+    }
+
+    // Dueño que llevan en Skill.dat las habilidades de una tarjeta, según su aspecto. La diferencia baja porque hay aspectos sin tarjeta.
+    // Contrastado con las habilidades que da nosapki.com a cada una: al salir especialistas nuevas, hay que comprobarlo.
+    static int SkillOwner(int look)
+    {
+        return look + (look < 30 ? 31 : look < 37 ? 30 : look < 44 ? 28 : look < 50 ? 27 : 26);
+    }
+    const int FlameDruid = 70; // el druida flamígero tiene dos juegos de habilidades, el 70 y el 71
+
+    // Tarjetas de especialista de personaje: [número, nombre, dueño de sus habilidades, clases (bits)].
+    static List<string> ReadCards(string text, Dictionary<string, string> names)
+    {
+        List<string> list = new List<string>();
+        foreach (Dictionary<string, List<string[]>> r in Records(text))
+        {
+            int vnum = Number(r, "VNUM", 1);
+            if (Specialists.ContainsKey(vnum) && Number(r, "TYPE", 2) > 0)
+                list.Add("[" + vnum + "," + Quote(NameOf(r, names)) + "," + SkillOwner(Specialists[vnum]) + "," + Number(r, "TYPE", 2) + "]");
+        }
+        return list;
+    }
+
+    // Efectos del equipo que influyen en el daño a monstruos, «tipo.subtipo»; golpe.js dice qué hace cada uno.
+    static readonly Regex UsefulEffect = new Regex(@"^(3\.[0-4]|4\.4|5\.[0-2]|7\.[0-4]|8\.[01]|10\.4|14\.[0-4]|17\.0|24\.0|44\.1|49\.3|84\.0|86\.2|90\.[13]|93\.[0-4]|96\.[0-2]|99\.[0-4]|100\.[0-3]|101\.[01]|102\.[0-3]|103\.[0-3]|123\.4|128\.2|131\.0)$");
+    const int TitleSlot = 18, TitleIcon = 4143; // los títulos no tienen hueco en el juego: se reconocen por sus dos iconos
+    static readonly Regex Duration = new Regex(@"\s\((\d+\s*d\w+|permanente)\)$");
+    // Huecos del equipo por cada bolsa de INDEX: el número del juego y los que no son de objetos normales se saltan.
+    static readonly HashSet<string> GearSlots = new HashSet<string> { "0/0", "0/5", "1/1", "2/2", "2/3", "2/4", "2/9", "2/13", "2/14", "2/15", "2/16", "3/6", "3/7", "3/8", "3/10", "3/11", "3/17" };
+
+    // Equipo: [número, nombre, hueco, clases (bits), 1 si es de héroe, datos, efectos]. Datos de las armas: nivel, daño mínimo y máximo sin rareza,
+    // % de crítico y % de daño crítico; de las hadas: elemento y % de base; del resto: nivel. Cada efecto: [tipo, subtipo, valor, segundo valor], con los valores por 4.
+    // Los que solo cambian en lo que duran (30 días, permanente…) salen una vez.
+    static List<string> ReadGear(string text, Dictionary<string, string> names)
+    {
+        List<string> list = new List<string>();
+        HashSet<string> seen = new HashSet<string>();
+        foreach (Dictionary<string, List<string[]>> r in Records(text))
+        {
+            string name = Duration.Replace(NameOf(r, names), "");
+            if (name == "" || !r.ContainsKey("INDEX") || r["INDEX"][0].Length < 6) continue;
+            bool title = Number(r, "INDEX", 1) == 1 && Number(r, "INDEX", 2) == 7 && (Number(r, "INDEX", 5) == TitleIcon || Number(r, "INDEX", 5) == TitleIcon + 1);
+            if (Number(r, "INDEX", 1) == 1 && !title) continue;
+            int slot = title ? TitleSlot : Number(r, "INDEX", 4), classes = Number(r, "TYPE", 2);
+            if (!title && !GearSlots.Contains(Number(r, "INDEX", 2) + "/" + slot)) continue;
+            bool arm = slot == 0 || slot == 5;
+            if (arm && classes == 0) continue; // casas y otras cosas que comparten hueco con las armas
+            List<string> effects = new List<string>();
+            string[] b = r.ContainsKey("BUFF") ? r["BUFF"][0] : new string[0];
+            for (int i = 1; i + 4 < b.Length; i += 5)
+                if (UsefulEffect.IsMatch(b[i] + "." + b[i + 3])) effects.Add("[" + b[i] + "," + b[i + 3] + "," + b[i + 1] + "," + b[i + 2] + "]");
+            int[] data = arm ? new[] { Number(r, "DATA", 1), Number(r, "DATA", 2), Number(r, "DATA", 3), Number(r, "DATA", 5), Number(r, "DATA", 6) }
+                : slot == 10 ? new[] { Number(r, "DATA", 1), Number(r, "DATA", 2) } : new[] { slot < 10 ? Number(r, "DATA", 1) : 0 };
+            string row = Quote(name) + "," + slot + "," + (classes == 0 ? 31 : classes) + "," + Number(r, "FLAG", 21) + ",[" + string.Join(",", data) + "],[" + string.Join(",", effects) + "]";
+            if (seen.Add(row)) list.Add("[" + Number(r, "VNUM", 1) + "," + row + "]");
+        }
+        return list;
+    }
+
+    // Habilidades de ataque de los personajes: [número, nombre, clase (0 a 4) o dueño según la tarjeta, tipo (0 cerca, 1 lejos, 2 magia,
+    // 3 a 5 según la clase), 1 si usa el arma secundaria, elemento, ataque, elemento que suma, recarga en décimas,
+    // % de crítico y % de daño crítico].
+    static List<string> ReadSkills(string text, Dictionary<string, string> names)
+    {
+        List<string> list = new List<string>();
+        foreach (Dictionary<string, List<string[]>> r in Records(text))
+        {
+            int owner = Number(r, "TYPE", 3);
+            if (owner == FlameDruid + 1) owner = FlameDruid;
+            string name = NameOf(r, names);
+            if (name == "" || Number(r, "TYPE", 1) != 1 || (owner > 4 && owner < 32) || !r.ContainsKey("BASIC")) continue;
+            int attack = 0, element = 0, critical = 0, criticalDamage = 0;
+            foreach (string[] b in r["BASIC"])
+            {
+                if (b.Length < 6) continue;
+                int first = int.Parse(b[4]), value = first >> 2; // los 2 bits bajos son marcas
+                if ((first & 3) != 0) continue; // depende del nivel de quien la usa
+                if (b[2] == "3" && b[3] != "4") attack += value;
+                else if (b[2] == "7") element += value;
+                else if (b[2] == "5" && b[3] == "0") critical += value;
+                else if (b[2] == "5" && b[3] == "1") criticalDamage += value;
+            }
+            // Sin ataque propio, solo pega si es la básica o una física contra un objetivo; el resto son ayudas.
+            if (attack <= 0 && element <= 0 && Number(r, "TYPE", 2) != 0 && (Number(r, "TYPE", 4) == 2 || Number(r, "TARGET", 1) != 0 || Number(r, "TARGET", 5) != 0)) continue;
+            list.Add("[" + Number(r, "VNUM", 1) + "," + Quote(name) + "," + string.Join(",", new[] { owner, Number(r, "TYPE", 4), Number(r, "TYPE", 5), Number(r, "TYPE", 6),
+                attack, element, Number(r, "DATA", 6), critical, criticalDamage }) + "]");
+        }
+        return list;
     }
 
     // Cada objeto: número -> (nombre, icono). Aparte, los que el juego no deja vender (casilla 3 de FLAG) ni comerciar (la 5):

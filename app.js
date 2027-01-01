@@ -12,7 +12,7 @@ const pages = new Pages(view.root);
 const home = document.getElementById("home");
 home.addEventListener("click", () => pages.go(""));
 pages.link(home, [""]);
-new Optimizer(view, { root: document.getElementById("optimizer"), page: document.getElementById("optimizerPage"), wheelRoot: document.getElementById("wheel"), wheelPage: document.getElementById("wheelPage") }, pages);
+new Optimizer(view, { root: document.getElementById("optimizer"), page: document.getElementById("optimizerPage"), wheelRoot: document.getElementById("wheel"), wheelPage: document.getElementById("wheelPage"), pointsPage: document.getElementById("pointsPage"), damagePage: document.getElementById("damagePage"), materialsPage: document.getElementById("materialsPage") }, pages);
 pages.show(); // al recargar se vuelve a la misma página
 new MutationObserver(() => pages.refresh()).observe(view.f.server, { childList: true }); // los precios van por servidor y la lista llega después
 new Alerts(view, document.getElementById("alerts"));

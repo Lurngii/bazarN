@@ -64,6 +64,7 @@ const MAX_PERFECTION = 54; // lo más que llega una estadística con la tarjeta 
 const PERFECTION_VALUE = [10, 10, 1, 100];
 const HP_STAT = 3;
 const TOTAL_SHELL = 13; // lo más que da «Aumento de la estadística total de SL»
+const ANY_SHELL = 9999; // en las armas se puede escribir más de lo que da el juego: el máximo solo se indica
 const SOURCES = [["main", "Arma principal"], ["second", "Arma secundaria"]];
 
 // Lo último que se ha alcanzado de una lista por tramos.
@@ -101,7 +102,7 @@ export function cleanState(saved) {
   st.job = clamp(saved?.job, 1, MAX_JOB);
   const list = (name, max) => st[name].map((_, i) => clamp(saved?.[name]?.[i], 0, max(i)));
   st.points = list("points", () => MAX_POINTS);
-  for (const [id] of SOURCES) st[id] = list(id, (i) => STATS[i]?.shell ?? TOTAL_SHELL);
+  for (const [id] of SOURCES) st[id] = list(id, () => ANY_SHELL);
   st.other = list("other", () => MAX_POINTS);
   st.perfection = list("perfection", () => MAX_PERFECTION);
   return st;
@@ -157,8 +158,8 @@ class SpEditor {
       return out;
     });
     const shellRow = (i) => el("tr", {},
-      el("th", { scope: "row" }, el("span", { text: STATS[i] ? STATS[i].shellName : "Aumento de la estadística total de SL (opción S)" }), el("span", { class: "muted small", text: ` máx. ${STATS[i]?.shell ?? TOTAL_SHELL}` })),
-      SOURCES.map(([id, label]) => cell(this.input(id, i, STATS[i]?.shell ?? TOTAL_SHELL, `${label}: ${STATS[i] ? STATS[i].shellName : "Aumento de la estadística total de SL"}`))));
+      el("th", { scope: "row" }, el("span", { text: STATS[i] ? STATS[i].shellName : "Aumento de la estadística total de SL (opción S)" }), el("span", { class: "muted small", text: ` máx. en el juego: ${STATS[i]?.shell ?? TOTAL_SHELL}` })),
+      SOURCES.map(([id, label]) => cell(this.input(id, i, ANY_SHELL, `${label}: ${STATS[i] ? STATS[i].shellName : "Aumento de la estadística total de SL"}`))));
 
     this.copy = el("button", { type: "button" });
     this.main = pane("",
@@ -181,7 +182,7 @@ class SpEditor {
         el("div", { class: "sl-scroll" }, el("table", { class: "sl-table" },
           el("thead", {}, heads("Opción de la concha", "Principal", "Secundaria")),
           el("tbody", {}, [...STATS, null].map((_, i) => shellRow(i))))),
-        el("div", { class: "muted small", text: "De cada opción cuenta la mejor de las dos armas, no la suma." }),
+        el("div", { class: "muted small", text: "De cada opción cuenta la mejor de las dos armas, no la suma. Puedes poner más del máximo del juego." }),
         el("div", { class: "sl-others" }, el("b", { text: "Otros puntos" }),
           STATS.map((stat, i) => el("label", { title: stat.name }, icon(i), this.input("other", i, MAX_POINTS, `Otros puntos de ${stat.name}`))))).box);
   }

@@ -7,6 +7,7 @@ import { Wheel } from "./ruleta.js";
 import { EXTRAS, Fairy } from "./hadas.js";
 import { SpPoints } from "./puntos.js";
 import { Damage } from "./dano.js";
+import { Profit } from "./beneficio.js";
 
 const GOLD = 1046;
 const SHELL_UNDO = 13447;         // Abrillantador de mejoras de conchas
@@ -468,7 +469,7 @@ export function pityCost(sim, levels, index, st) {
 
 // ---------------------------------------------------------------- ventana
 export class Optimizer {
-  // places: root y wheelRoot, los huecos de los botones; page, wheelPage, pointsPage, damagePage y materialsPage, los de las páginas. La NosRueda va aparte pero comparte los precios.
+  // places: root y wheelRoot, los huecos de los botones; page, wheelPage, pointsPage, damagePage, materialsPage y profitPage, los de las páginas. La NosRueda va aparte pero comparte los precios.
   constructor(view, places, pages) {
     this.view = view;
     this.page = places.page;
@@ -493,9 +494,9 @@ export class Optimizer {
     }).catch((e) => console.warn("No puedo leer los precios guardados:", e));
   }
 
-  build({ root, wheelRoot, wheelPage, pointsPage, damagePage }) {
+  build({ root, wheelRoot, wheelPage, pointsPage, damagePage, profitPage }) {
     const optimize = this.dropMenu("⚒ Optimizar ▾", Object.entries(SIMS).map(([key, sim]) => [key, sim.menu]));
-    const simulate = this.dropMenu("⚔ Simulación ▾", [["puntos", "Puntos de SP"], ["dano", "Daño PvE"]]);
+    const simulate = this.dropMenu("⚔ Simulación ▾", [["puntos", "Puntos de SP"], ["dano", "Daño PvE"], ["beneficio", "Beneficio de crafteo"]]);
     this.menus = { optimize, simulate };
     const pane = (title, ...children) => {
       const head = el("div", { class: "op-title", text: title });
@@ -568,6 +569,8 @@ export class Optimizer {
     this.damage = new Damage(damagePage);
     this.pages.add("dano", { box: damagePage, open: () => this.damage.open() });
     this.pages.add("materiales", { box: this.materialsPage, open: () => this.openMaterials() });
+    this.profit = new Profit(this, profitPage);
+    this.pages.add("beneficio", { box: profitPage, open: () => this.openProfit() });
     this.pages.link(materials, ["materiales"]);
     this.pages.link(this.wheel.button, ["nosrueda"]);
   }
@@ -578,6 +581,17 @@ export class Optimizer {
   async openWheel() {
     if (!await this.prepare()) return false;
     this.wheel.open(data.ruleta);
+    return true;
+  }
+
+  // Lo que se puede fabricar y vender que no es equipo: los materiales de «Crafteo» y el resto de crafteos del juego.
+  profitRecipes() {
+    return [...Object.entries(data.recetas).map(([v, m]) => ({ v: Number(v), q: 1, g: "Materiales de crafteo", m })), ...(data.otros || [])];
+  }
+
+  async openProfit() {
+    if (!await this.prepare()) return false;
+    this.profit.open(this.profitRecipes());
     return true;
   }
 
@@ -1283,6 +1297,7 @@ export class Optimizer {
     if (this.shown && this.key) { this.renderPrices(); this.renderStatsIfNeeded(); }
     if (!this.materialsPage.classList.contains("hidden")) for (const row of this.listRows) this.fillRow(row);
     this.wheel.refresh();
+    this.profit.refresh();
   }
 
   updatePrices(list) {
@@ -1381,6 +1396,11 @@ export class Optimizer {
       for (const items of plans) for (const [v, q] of craftPlan(items, 1, data.recetas, every).demand) if (!direct.has(v)) keep(inner, v, q);
       groups.set(`Crafteo: ${name}`, [...direct, ...inner].map(([v, q]) => ({ v, q })));
     }
+    // Lo que se vende y lo que se gasta en «Beneficio de crafteo», si no está ya en otro apartado.
+    const listed = new Set([...groups.values()].flat().map(({ v }) => v));
+    const others = new Map();
+    for (const { v, m } of this.profitRecipes()) for (const [item, q] of [[v, 1], ...m]) if (!listed.has(item)) others.set(item, Math.max(q, others.get(item) || 0));
+    groups.set("Otros crafteos", [...others].map(([v, q]) => ({ v, q })));
     return groups;
   }
 

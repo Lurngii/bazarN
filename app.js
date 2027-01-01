@@ -12,11 +12,16 @@ const pages = new Pages(view.root);
 const home = document.getElementById("home");
 home.addEventListener("click", () => pages.go(""));
 pages.link(home, [""]);
-new Optimizer(view, { root: document.getElementById("optimizer"), page: document.getElementById("optimizerPage"), wheelRoot: document.getElementById("wheel"), wheelPage: document.getElementById("wheelPage"), pointsPage: document.getElementById("pointsPage"), damagePage: document.getElementById("damagePage"), materialsPage: document.getElementById("materialsPage") }, pages);
+new Optimizer(view, { root: document.getElementById("optimizer"), page: document.getElementById("optimizerPage"), wheelRoot: document.getElementById("wheel"), wheelPage: document.getElementById("wheelPage"), pointsPage: document.getElementById("pointsPage"), damagePage: document.getElementById("damagePage"), materialsPage: document.getElementById("materialsPage"), profitPage: document.getElementById("profitPage") }, pages);
 pages.show(); // al recargar se vuelve a la misma página
 new MutationObserver(() => pages.refresh()).observe(view.f.server, { childList: true }); // los precios van por servidor y la lista llega después
 new Alerts(view, document.getElementById("alerts"));
 new Updates(view, document.getElementById("updates"));
+
+// Los campos de número se usan como los de texto: ni las flechas del teclado ni la rueda del ratón cambian lo escrito.
+const isNumber = (e) => e.target instanceof HTMLInputElement && e.target.type === "number";
+addEventListener("keydown", (e) => { if (isNumber(e) && (e.key === "ArrowUp" || e.key === "ArrowDown")) e.preventDefault(); });
+addEventListener("wheel", (e) => { if (isNumber(e) && e.target === document.activeElement) e.target.blur(); }, { passive: true });
 
 // La versión sale del mismo archivo con el que se compila el .exe, que cambia publicar.bat.
 fetch("exe/Version.cs", { cache: "no-store" })

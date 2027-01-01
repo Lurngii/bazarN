@@ -1,3 +1,13 @@
+# 3.1.0
+- Nueva página «Beneficio de crafteo» en el menú «Simulación»: una tabla con lo que ganas o pierdes al fabricar y vender pociones, comida, materiales, pergaminos, marcas de raid y otros objetos.
+- En «Beneficio de crafteo», al elegir un crafteo salen el precio de venta y sus materiales: se cambian a mano o con los del bazar y todo se recalcula al momento.
+- «Beneficio de crafteo» resta las tasas del bazar, con o sin medalla, y si un material también se puede fabricar cuenta lo que salga más barato.
+- «Beneficio de crafteo» se puede ordenar por oro, porcentaje, ganancia por unidad, coste, ingresos o nombre, y filtrar por tipo.
+- «Materiales y precios» tiene una sección nueva, «Otros crafteos», con esos objetos.
+- Avisos: cada pestaña puede tener su propio sonido y volumen. Las que no lo tengan usan el general, que se elige en «Todos».
+- «Puntos de SP»: en las estadísticas de SL de las armas puedes escribir el número que quieras. Al lado se indica el máximo del juego.
+- Los campos de número ya no llevan las flechas de subir y bajar, ni cambian con la rueda del ratón.
+
 # 3.0.1
 - Con el evento, en SP, equipo, tatuajes y hadas baja solo lo que dicen los anuncios oficiales: el alma destruida en las SP y el fallo en los demás. Antes bajaban todos los resultados malos a la vez. El éxito no cambia.
 - Los simuladores de «Optimizar» enseñan el porcentaje base y, al lado entre paréntesis, los puntos que gana o pierde con el evento y los objetos elegidos.

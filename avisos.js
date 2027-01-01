@@ -77,14 +77,26 @@ const TONES = {
   alarm: { type: "triangle", notes: [[740, 0, 0.18], [988, 0.2, 0.18], [740, 0.4, 0.18], [988, 0.6, 0.3]] },
 };
 const SOUNDS = [["bell", "Campanilla (por defecto)"], ["coin", "Moneda"], ["alarm", "Alarma"], ["custom", "Mi sonido"], ["none", "Sin sonido"]];
+const SAME = "general"; // en una pestaña: el sonido general, el de «Todos»
 const MAX_SOUND_BYTES = 5 * 1024 * 1024;
+
+// Lo que suena en una pestaña: lo suyo y, si no ha elegido nada, lo general. file: dónde está guardado su archivo.
+export function soundOf(settings, tab) {
+  const own = !!tab?.sound;
+  return {
+    sound: own ? tab.sound : settings.sound,
+    soundName: own ? tab.soundName || "" : settings.soundName,
+    volume: tab?.volume ?? settings.volume,
+    file: own ? `sonido-${tab.id}` : "sonido",
+  };
+}
 
 let audio = null;
 const audioContext = () => audio ||= new AudioContext();
 // El navegador solo deja sonar tras una primera pulsación en la página (el .exe no tiene ese límite).
 document.addEventListener("pointerdown", () => audioContext().resume(), { once: true });
 
-async function playSound({ sound, volume }) {
+async function playSound({ sound, volume, file }) {
   if (sound === "none") return;
   const ctx = audioContext();
   if (ctx.state === "suspended") await Promise.race([ctx.resume(), sleep(500)]);
@@ -92,7 +104,7 @@ async function playSound({ sound, volume }) {
   master.gain.value = volume / 100;
   master.connect(ctx.destination);
   if (sound === "custom") {
-    const saved = await dbSetting("sonido");
+    const saved = await dbSetting(file);
     if (saved) {
       const source = ctx.createBufferSource();
       source.buffer = await ctx.decodeAudioData(await saved.file.arrayBuffer());
@@ -123,7 +135,7 @@ export class Alerts {
   constructor(view, root) {
     this.view = view;
     this.list = [];
-    this.tabs = [];        // pestañas del usuario: { id, name }. Cada aviso guarda en «tab» la suya, o nada
+    this.tabs = [];        // pestañas del usuario: { id, name } y, si tienen sonido propio, { sound, volume, soundName }. Cada aviso guarda en «tab» la suya, o nada
     this.settings = { sound: "bell", volume: 70, soundName: "", tab: "" }; // tab: la pestaña abierta («» es Todos)
     this.ready = false;
     this.leader = false;   // solo una ventana hace las búsquedas
@@ -188,6 +200,7 @@ export class Alerts {
     this.settings.tab = id;
     this.saveSettings();
     this.closeTabForm();
+    this.soundNote.textContent = "";
     this.render();
     this.markRead();
   }
@@ -248,6 +261,7 @@ export class Alerts {
     if (!tab) return;
     for (const a of this.list) if (a.tab === tab.id) a.tab = "";
     this.tabs = this.tabs.filter((t) => t !== tab);
+    if (tab.soundName) dbSetting(`sonido-${tab.id}`, null).catch((e) => console.warn("No puedo borrar el sonido de la pestaña:", e));
     this.save();
     this.saveTabs();
     this.selectTab("");
@@ -354,8 +368,8 @@ export class Alerts {
     const text = followsCheapest(a)
       ? `${nameOf(first)}: el más barato está ${a.zone === "below" ? "por debajo de la franja" : a.mode === "range" ? "por encima de la franja" : "ya"} a ${fmt.format(first.bazar_price)}`
       : `${nameOf(first)} por ${fmt.format(first.bazar_price)} (${first.owner_name})${more}`;
-    playSound(this.settings).catch((e) => console.warn("No puedo reproducir el sonido:", e));
     const tab = this.tabOf(a);
+    playSound(soundOf(this.settings, tab)).catch((e) => console.warn("No puedo reproducir el sonido:", e));
     this.system(tab ? `${tab.name} · ${a.name}` : a.name, text);
   }
 
@@ -402,11 +416,12 @@ export class Alerts {
     this.note = el("div", { class: "muted small" });
 
     this.sound = el("select", { "aria-label": "Sonido", onchange: () => this.pickSound() });
-    fillSelect(this.sound, SOUNDS, "bell");
     this.volume = el("input", { type: "range", min: "5", max: "100", step: "5", "aria-label": "Volumen",
-      onchange: () => { this.settings.volume = Number(this.volume.value); this.saveSettings(); this.test(); } });
+      onchange: () => { this.changeSound({ volume: Number(this.volume.value) }); this.test(); } });
     this.file = el("input", { type: "file", accept: "audio/*", class: "hidden", onchange: () => this.loadSound() });
     this.fileButton = el("button", { type: "button", text: "Elegir archivo…", onclick: () => this.file.click() });
+    this.soundTitle = el("b");
+    this.soundHelp = el("div", { class: "muted small" });
     this.soundNote = el("div", { class: "muted small", role: "status" });
     this.permission = el("button", { type: "button", text: "Permitir notificaciones", onclick: async () => { await Notification.requestPermission(); this.render(); } });
 
@@ -416,7 +431,7 @@ export class Alerts {
         el("button", { type: "button", text: "Cerrar", onclick: () => this.dialog.close() })),
       this.tabBar, this.tabForm, this.tabTools, this.note, this.listBox,
       el("div", { class: "av-sound" },
-        el("b", { text: "Sonido" }),
+        this.soundTitle, this.soundHelp,
         el("div", { class: "row" }, this.sound, this.fileButton, this.file, el("button", { type: "button", text: "Probar", onclick: () => this.test() })),
         el("label", { class: "row small muted" }, "Volumen", this.volume),
         this.soundNote, this.permission));
@@ -506,11 +521,22 @@ export class Alerts {
     if (this.leader && this.list.length && !this.shown.length) this.note.textContent = "Esta pestaña está vacía. Pulsa «Nuevo aviso», o «Editar» en un aviso que ya tengas para traerlo aquí.";
     this.renderTabs();
     this.listBox.replaceChildren(...this.shown.map((a) => this.renderAlert(a)));
-    if (document.activeElement !== this.volume) this.volume.value = String(this.settings.volume);
-    this.sound.value = this.settings.sound;
-    this.fileButton.classList.toggle("hidden", this.settings.sound !== "custom");
-    if (this.settings.sound === "custom" && this.settings.soundName) this.soundNote.textContent = `Archivo: ${this.settings.soundName}`;
+    this.renderSound();
     this.permission.classList.toggle("hidden", this.desktop || !("Notification" in window) || Notification.permission !== "default");
+  }
+
+  // El sonido de la pestaña abierta; en «Todos», el general.
+  renderSound() {
+    const { tab } = this;
+    const { sound, soundName, volume } = soundOf(this.settings, tab);
+    const own = tab ? tab.sound || SAME : this.settings.sound;
+    this.soundTitle.textContent = tab ? `Sonido de «${tab.name}»` : "Sonido general";
+    this.soundHelp.textContent = tab ? "Solo para los avisos de esta pestaña." : "Para los avisos sin pestaña y las pestañas que no tengan uno propio.";
+    if (document.activeElement !== this.sound) fillSelect(this.sound, tab ? [[SAME, "El general"], ...SOUNDS] : SOUNDS, own);
+    if (document.activeElement !== this.volume) this.volume.value = String(volume);
+    this.sound.disabled = this.volume.disabled = this.fileButton.disabled = !!tab && !this.leader; // las pestañas solo se cambian desde una ventana
+    this.fileButton.classList.toggle("hidden", own !== "custom");
+    if (sound === "custom" && soundName) this.soundNote.textContent = `Archivo: ${soundName}`;
   }
 
   renderAlert(a) {
@@ -639,20 +665,28 @@ export class Alerts {
   }
 
   // ---- sonido
+  // Guarda el cambio donde toca: en la pestaña abierta o en los ajustes generales.
+  changeSound(change, tab = this.tab) {
+    if (tab) { Object.assign(tab, change); this.saveTabs(); } else { Object.assign(this.settings, change); this.saveSettings(); }
+  }
+
   test() {
-    playSound(this.settings).catch(() => { this.soundNote.textContent = "No puedo reproducir ese sonido."; });
+    playSound(soundOf(this.settings, this.tab)).catch(() => { this.soundNote.textContent = "No puedo reproducir ese sonido."; });
   }
 
   pickSound() {
-    this.settings.sound = this.sound.value;
+    const { value } = this.sound;
+    // Al volver al general también se deja su volumen.
+    this.changeSound(value === SAME ? { sound: "", volume: undefined } : { sound: value });
     this.soundNote.textContent = "";
-    this.saveSettings();
     this.render();
-    if (this.settings.sound === "custom" && !this.settings.soundName) this.soundNote.textContent = "Elige un archivo de audio. Mientras tanto suena la campanilla.";
+    const now = soundOf(this.settings, this.tab);
+    if (now.sound === "custom" && !now.soundName) this.soundNote.textContent = "Elige un archivo de audio. Mientras tanto suena la campanilla.";
     else this.test();
   }
 
   async loadSound() {
+    const { tab } = this; // puede cambiarse de pestaña mientras se lee
     const [file] = this.file.files;
     this.file.value = "";
     if (!file) return;
@@ -663,9 +697,8 @@ export class Alerts {
       this.soundNote.textContent = "Ese archivo no es un audio que se pueda reproducir.";
       return;
     }
-    await dbSetting("sonido", { file });
-    this.settings.soundName = file.name;
-    this.saveSettings();
+    await dbSetting(tab ? `sonido-${tab.id}` : "sonido", { file });
+    this.changeSound({ soundName: file.name }, tab);
     this.render();
     this.test();
   }

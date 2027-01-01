@@ -586,12 +586,12 @@ export class Optimizer {
 
   // Lo que se puede fabricar y vender que no es equipo: los materiales de «Crafteo» y el resto de crafteos del juego.
   profitRecipes() {
-    return [...Object.entries(data.recetas).map(([v, m]) => ({ v: Number(v), q: 1, g: "Materiales de crafteo", m })), ...(data.otros || [])];
+    return [...Object.entries(data.recetas).map(([v, m]) => ({ v: Number(v), q: 1, g: data.grupos_receta[v], m })), ...(data.otros || [])];
   }
 
   async openProfit() {
     if (!await this.prepare()) return false;
-    this.profit.open(this.profitRecipes());
+    this.profit.open(this.profitRecipes(), data.tipos);
     return true;
   }
 

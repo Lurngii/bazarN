@@ -1,3 +1,7 @@
+# 3.1.1
+- «Beneficio de crafteo»: los tipos son ahora botones y puedes elegir varios a la vez. Hay más: bosses y raids, mejora de SP, polvo de concha, ingredientes de cocina, manuales, Torre Celestial y eventos. Un objeto puede estar en más de uno.
+- «Beneficio de crafteo»: los platos de la SP de cocina tienen su propio tipo, «Comida de la SP de cocina», y ya no salen mezclados con el resto de la comida.
+
 # 3.1.0
 - Nueva página «Beneficio de crafteo» en el menú «Simulación»: una tabla con lo que ganas o pierdes al fabricar y vender pociones, comida, materiales, pergaminos, marcas de raid y otros objetos.
 - En «Beneficio de crafteo», al elegir un crafteo salen el precio de venta y sus materiales: se cambian a mano o con los del bazar y todo se recalcula al momento.

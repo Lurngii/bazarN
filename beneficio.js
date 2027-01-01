@@ -101,7 +101,7 @@ export class Profit {
     try { saved = JSON.parse(localStorage.getItem(SAVED) || "{}") || {}; } catch { /* estaba estropeado: se empieza de cero */ }
     this.st = {
       sort: SORTS.some(([id]) => id === saved.sort) ? saved.sort : "gain",
-      group: typeof saved.group === "string" ? saved.group : "",
+      groups: Array.isArray(saved.groups) ? saved.groups : [], // los tipos elegidos; ninguno: todos
       medal: !!saved.medal,
       days: DAYS.includes(saved.days) ? saved.days : 30,
       times: 1, text: "", pick: null,
@@ -109,16 +109,17 @@ export class Profit {
   }
 
   save() {
-    const { sort, group, medal, days } = this.st;
-    localStorage.setItem(SAVED, JSON.stringify({ sort, group, medal, days }));
+    const { sort, groups, medal, days } = this.st;
+    localStorage.setItem(SAVED, JSON.stringify({ sort, groups, medal, days }));
   }
 
   get shown() { return !this.page.classList.contains("hidden"); }
 
-  // recipes: [{ v, q, g: grupo, m }]. Se llama cada vez que se entra en la página.
-  open(recipes) {
+  // recipes: [{ v, q, g: [tipos], m }]; types: los tipos en el orden de los botones. Se llama cada vez que se entra en la página.
+  open(recipes, types) {
     if (!this.recipes) {
       this.recipes = recipes;
+      this.types = types;
       this.build();
     }
     this.rowsKey = "";
@@ -133,8 +134,10 @@ export class Profit {
       box.value = String(value);
       return box;
     };
-    const groups = [...new Set(this.recipes.map((r) => r.g))];
-    if (!groups.includes(st.group)) st.group = "";
+    st.groups = st.groups.filter((g) => this.types.includes(g)); // puede haber guardado un tipo que ya no existe
+    const typeButton = (id, text, count) => el("button", { type: "button", class: "av-tab", onclick: () => { this.toggleType(id); change(); } },
+      el("span", { text }), el("span", { class: "av-tab-count", text: String(count) }));
+    this.typeButtons = [["", typeButton("", "Todos", this.recipes.length)], ...this.types.map((g) => [g, typeButton(g, g, this.recipes.filter((r) => r.g.includes(g)).length)])];
     this.server = el("div", { class: "muted small" });
     this.search = el("input", { type: "search", placeholder: "Buscar por nombre o material", "aria-label": "Buscar crafteos por nombre o material", oninput: () => { st.text = this.search.value; this.render(); } });
     this.days = select("Días de publicación", DAYS.map((d) => [d, d === 1 ? "1 día" : `${d} días`]), st.days, (v) => { st.days = Number(v); change(); });
@@ -151,9 +154,9 @@ export class Profit {
     this.page.replaceChildren(
       el("div", { class: "av-head" }, el("b", { text: "⚒ Beneficio de crafteo" })),
       this.server,
+      el("div", { class: "av-tabs bn-types", role: "group", "aria-label": "Tipos de crafteo; puedes elegir varios" }, this.typeButtons.map(([, button]) => button)),
       el("div", { class: "bn-bar" },
         this.search,
-        el("label", {}, "Tipo", select("Tipo de crafteo", [["", "Todos"], ...groups.map((g) => [g, g])], st.group, (v) => { st.group = v; change(); })),
         el("label", {}, "Ordenar por", select("Ordenar por", SORTS, st.sort, (v) => { st.sort = v; change(); })),
         el("label", {}, "Veces", times),
         el("label", { class: "op-check", title: "Con medalla del bazar: publicar cuesta menos y no se paga el 5 % al vender" }, medal, "Medalla"),
@@ -165,6 +168,12 @@ export class Profit {
           this.count,
           el("div", { class: "muted small", text: "Si un material también se puede fabricar, se cuenta lo que salga más barato. Las tasas son las del bazar: sin medalla, el 0,5 % por publicar y el 5 % al vender; con medalla, el 0,05 % por día de publicación." })))),
         el("div", { class: "op-right" }, this.side)));
+  }
+
+  // Añade o quita un tipo de los elegidos; «Todos» los quita.
+  toggleType(id) {
+    const { groups } = this.st;
+    this.st.groups = !id ? [] : groups.includes(id) ? groups.filter((g) => g !== id) : [...groups, id];
   }
 
   // Si el objeto se vende en el bazar; los pergaminos de producción se venden sellados.
@@ -180,9 +189,9 @@ export class Profit {
   }
 
   visible(rows = this.results()) {
-    const { group, text, sort } = this.st;
+    const { groups, text, sort } = this.st;
     const wanted = plain(text.trim());
-    return sortRows(rows.filter(({ recipe, name }) => (!group || recipe.g === group)
+    return sortRows(rows.filter(({ recipe, name }) => (!groups.length || recipe.g.some((g) => groups.includes(g)))
       && (!wanted || plain(name).includes(wanted) || recipe.m.some(([v]) => plain(itemInfo(v).n).includes(wanted)))), sort);
   }
 
@@ -218,6 +227,11 @@ export class Profit {
 
   render() {
     this.server.textContent = this.op.serverText();
+    for (const [id, button] of this.typeButtons) {
+      const on = id ? this.st.groups.includes(id) : !this.st.groups.length;
+      button.classList.toggle("on", on);
+      button.setAttribute("aria-pressed", String(on));
+    }
     this.days.disabled = !this.st.medal;
     this.days.value = String(this.st.medal ? this.st.days : 1);
     const all = this.results();

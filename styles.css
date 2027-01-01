@@ -544,6 +544,7 @@ kbd {
 .ch-tag { margin-left: 8px; padding: 1px 7px; border-radius: 9px; background: #ff5a4a; color: #fff; font-size: 11px; }
 
 /* Beneficio de crafteo */
+.bn-types { max-height: none; }
 .bn-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: 13px; }
 .bn-bar > input[type=search] { flex: 1 1 200px; width: auto; }
 .bn-bar > label { display: flex; align-items: center; gap: 6px; }

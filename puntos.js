@@ -115,19 +115,18 @@ export function cleanStore(saved) {
 
 export const freePoints = (st) => availablePoints(st.plus, st.job) - st.points.reduce((sum, p, i) => sum + spentOn(i, p), 0);
 
-// Lo que cambia de una a otra: grupos de filas [nombre, valor en la SP 1, valor en la SP 2].
+// Las estadísticas que cambian de una a otra, sin los puntos con los que se consiguen: grupos de filas [nombre, valor en la SP 1, valor en la SP 2].
 export function compareRows([a, b]) {
   const pair = (name, get) => [name, get(a), get(b)];
-  return [
-    ["Tarjeta", [pair("Nivel de la SP", (st) => st.job), pair("Optimización", (st) => st.plus), pair("Puntos libres", freePoints)]],
-    ...STATS.map((stat, i) => {
-      const total = (st) => effective(st, i).total;
-      return [stat.name, [
-        pair("Puntos repartidos", (st) => st.points[i]), pair("Total con SL y otros", total), pair("Perfección", (st) => st.perfection[i]), pair(i === HP_STAT ? "HP/MP de la perfección" : "Valor con la perfección", (st) => (i === HP_STAT ? perfectionValue(i, st.perfection[i]) : fullValue(st, i, total(st)))), ...(i === HP_STAT ? [pair("Valor", (st) => statValue(i, total(st)))] : []),
-        ...stat.bonuses.map(([name, steps]) => pair(name, (st) => reached(steps, total(st)))),
-      ]];
-    }),
-  ].map(([group, rows]) => [group, rows.filter(([, x, y]) => x !== y)]).filter(([, rows]) => rows.length);
+  return STATS.map((stat, i) => {
+    const total = (st) => effective(st, i).total;
+    const rows = [
+      pair("Valor", (st) => fullValue(st, i, total(st))),
+      ...(i === HP_STAT ? [pair("HP/MP de la perfección", (st) => perfectionValue(i, st.perfection[i]))] : []),
+      ...stat.bonuses.map(([name, steps]) => pair(name, (st) => reached(steps, total(st)))),
+    ];
+    return [stat.name, rows.filter(([, x, y]) => x !== y)];
+  }).filter(([, rows]) => rows.length);
 }
 
 export const pane = (title, ...children) => {
@@ -260,7 +259,7 @@ export class SpPoints {
     });
     this.tabs = [["Una SP", false], ["Comparar 2 SP", true]].map(([text, on]) => el("button", { type: "button", class: "av-tab", text, onclick: () => this.setCompare(on) }));
     this.compareBody = el("tbody");
-    this.same = el("div", { class: "muted", text: "Las dos SP son iguales: cambia algo en una y aquí saldrá la diferencia." });
+    this.same = el("div", { class: "muted", text: "Las dos SP dan las mismas estadísticas: cambia algo en una y aquí saldrá la diferencia." });
     this.compareTable = el("div", { class: "sl-scroll" }, el("table", { class: "sl-table sl-compare" },
       el("thead", {}, heads("", ...NAMES, `Diferencia (${NAMES[1]} − ${NAMES[0]})`)), this.compareBody));
     this.comparePane = pane("Comparación", this.same, this.compareTable).box;

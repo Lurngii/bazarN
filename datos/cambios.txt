@@ -1,3 +1,9 @@
+# 3.0.1
+- Con el evento, en SP, equipo, tatuajes y hadas baja solo lo que dicen los anuncios oficiales: el alma destruida en las SP y el fallo en los demás. Antes bajaban todos los resultados malos a la vez. El éxito no cambia.
+- Los simuladores de «Optimizar» enseñan el porcentaje base y, al lado entre paréntesis, los puntos que gana o pierde con el evento y los objetos elegidos.
+- Debajo de las opciones de cada simulador hay un aviso con cómo se estima el reparto del evento, para que revises el anuncio por si acaso.
+- «Puntos de SP»: la comparación de 2 SP enseña solo las estadísticas que cambian, sin los puntos repartidos, los libres ni el nivel de la tarjeta.
+
 # 3.0.0
 - Nuevo menú «Simulación» en la cabecera, con «Puntos de SP» y «Daño PvE». «Optimizar» se queda con las mejoras de objetos.
 - Nuevo simulador «Puntos de SP»: nivel y optimización de la tarjeta, reparto de puntos con lo que cuesta subir 1, estadísticas de SL de las dos armas y la lista entera de bonos.

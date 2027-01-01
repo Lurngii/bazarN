@@ -455,7 +455,8 @@ kbd {
 .op-shells { display: flex; flex-direction: column; gap: 2px; padding: 8px; border: 1px solid #44494b; font-size: 12.5px; line-height: 1.35; text-align: center; }
 .op-settings { display: flex; flex-wrap: wrap; gap: 12px 24px; padding: 11px; border-radius: 4px; background: #2d3133; font-size: 12.5px; }
 .op-settings > div { display: flex; flex-direction: column; gap: 6px; }
-.op-settings > div:nth-last-child(2) { flex: 1; min-width: 210px; }
+.op-settings > div:nth-last-child(3) { flex: 1; min-width: 210px; }
+.op-settings > .op-notice { flex: 0 0 100%; }
 .op-settings b { color: #f3e58a; }
 .op-tools { justify-content: center; }
 .fy-box { gap: 5px; text-align: left; }

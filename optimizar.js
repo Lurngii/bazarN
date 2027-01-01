@@ -25,11 +25,12 @@ const SOULS = [2283, 2284, 2285, 2511, 2512, 2513];
 // states: lo que puede salir, en el orden de los porcentajes. effect: qué pasa con cada uno si nada lo evita
 // pityFrom: desde ese nivel cada tirada sin éxito llena una barra (tanto como el % de éxito) y, llena, la siguiente sale segura.
 //   up sube, broken queda inutilizado hasta repararlo, lost se pierde, down baja un nivel.
+// eventDrops: el resultado que, según los anuncios oficiales, baja con los eventos. No dan cifras: se entiende que el otro no cambia.
 // options: objetos que se pueden usar. saves evita ese resultado y se gasta en cada tirada; fixes lo repara y se gasta solo entonces.
 const SIMS = {
   sp: {
     menu: "Mejora SP", classes: true, button: "Mejorar", empty: "Elige una tarjeta",
-    states: [["Éxito", "ok", "up"], ["Alma destruida", "warn", "broken"], ["Fallo", "bad"]], brokenLabel: "Alma destruida",
+    states: [["Éxito", "ok", "up"], ["Alma destruida", "warn", "broken"], ["Fallo", "bad"]], brokenLabel: "Alma destruida", eventDrops: 1,
     options: [
       { id: "protect", group: "scroll", label: "Pergamino protector", item: (level) => (level < 10 ? 1363 : level < 15 ? 1364 : 9287), saves: 1, spares: SOULS },
       { id: "premium", group: "scroll", label: "Pergamino prémium (mitad de oro, plumas y cristales)", item: (level) => (level < 10 ? 9497 : level < 15 ? 9498 : 9499), saves: 1, half: [GOLD, 2282, 1030], spares: SOULS },
@@ -44,7 +45,7 @@ const SIMS = {
   },
   equipo: {
     menu: "Optimización de equipo", button: "Optimizar", empty: "Elige un arma o una armadura",
-    states: [["Éxito", "ok", "up"], ["Nivel fijado", "warn", "broken"], ["Fallo", "bad", "lost"]], brokenLabel: "Nivel fijado",
+    states: [["Éxito", "ok", "up"], ["Nivel fijado", "warn", "broken"], ["Fallo", "bad", "lost"]], brokenLabel: "Nivel fijado", eventDrops: 2,
     options: [
       { id: "protect", group: "scroll", label: "Pergamino de protección", item: () => 1218, saves: 2 },
       { id: "golden", group: "scroll", label: "Pergamino dorado (mitad de oro y de polvo de Cella)", item: () => 5369, saves: 2, half: [GOLD, 1014] },
@@ -76,12 +77,12 @@ const SIMS = {
   },
   tatuajes: {
     menu: "Tatuajes", button: "Mejorar", empty: "Elige un tatuaje",
-    states: [["Éxito", "ok", "up"], ["Fallo gordo", "warn", "down"], ["Fallo", "bad"]],
+    states: [["Éxito", "ok", "up"], ["Fallo gordo", "warn", "down"], ["Fallo", "bad"]], eventDrops: 2,
     options: [{ id: "protect", label: "Pergamino de guardado", item: () => 5815, saves: 1 }],
   },
   hadas: {
     menu: "Hadas", button: "Mejorar", empty: "Elige un hada", fairy: true, tools: EXTRAS,
-    states: [["Éxito", "ok", "up"], ["Nivel fijado", "warn", "broken"], ["Fallo", "bad"]], brokenLabel: "Nivel fijado",
+    states: [["Éxito", "ok", "up"], ["Nivel fijado", "warn", "broken"], ["Fallo", "bad"]], brokenLabel: "Nivel fijado", eventDrops: 2,
     options: [
       { id: "protect", label: "Pergamino protector de Hada", item: () => 13200, saves: 1 },
       { id: "tool", label: "Herramienta de oro si se fija el nivel", item: () => 13202, fixes: 1 },
@@ -221,9 +222,15 @@ export function craftPlan(items, times, recipes, crafted, have = () => 0) {
 }
 
 // Porcentajes con el extra del evento o del pergamino: lo que gana el éxito lo pierden los demás.
-export function withBonus(chances, factor) {
+// drops: el resultado que baja, si se sabe; los otros solo ceden lo que a ese no le llegue. Sin él, bajan todos en proporción.
+export function withBonus(chances, factor, drops = 0) {
   const win = Math.min(100, chances[0] * factor);
   const rest = 100 - chances[0];
+  if (drops) {
+    const left = Math.max(0, chances[drops] - (win - chances[0]));
+    const others = rest - chances[drops];
+    return [win, ...chances.slice(1).map((c, i) => (i + 1 === drops ? left : others ? c * (100 - win - left) / others : 0))];
+  }
   return [win, ...chances.slice(1).map((c) => (rest ? c * (100 - win) / rest : 0))];
 }
 
@@ -404,6 +411,21 @@ export function roll(sim, levels, st, random = Math.random) {
   return { state, saved, effect, kept, sure, grade, same, reroll: effect === "bet" && options.some((o) => o.reroll) };
 }
 
+// El aviso de debajo de las opciones: cómo se calcula el evento, sin darlo por seguro.
+export function eventNotice(sim) {
+  const names = sim.states.slice(1).map(([label]) => `«${label}»`);
+  if (names.length < 2) return "Aviso: el aumento puede cambiar de un evento a otro. Revisa el anuncio del evento por si acaso.";
+  const how = sim.eventDrops ? `lo que sube el éxito se resta primero de ${names[sim.eventDrops - 1]}` : `lo que sube el éxito se reparte entre ${names.join(" y ")}`;
+  return `Aviso: con el evento, ${how}. Es una estimación: revisa el anuncio del evento por si acaso.`;
+}
+
+// Lo que cambia un porcentaje con lo elegido, entre paréntesis; nada si queda igual. Resta los números ya redondeados, para que cuadren.
+export function changeText(base, now) {
+  const round = (n) => Math.round(n * 100) / 100;
+  const change = round(round(now) - round(base));
+  return change ? ` (${change > 0 ? "+" : "−"}${fmt.format(Math.abs(change))} %)` : "";
+}
+
 export function chancesOf(sim, level, st) {
   const used = sim.options.filter((o) => st.used.has(o.id));
   if (used.some((o) => o.sure)) return level.p.map((_, i) => (i ? 0 : 100));
@@ -414,7 +436,7 @@ export function chancesOf(sim, level, st) {
     base = [win, base[1], base[2] + base[0] - win];
   }
   const bonus = used.find((o) => o.bonus)?.bonus || 0;
-  const chances = withBonus(base, (1 + (st.event ? st.eventPct : 0) / 100) * (1 + bonus / 100));
+  const chances = withBonus(base, (1 + (st.event ? st.eventPct : 0) / 100) * (1 + bonus / 100), sim.eventDrops);
   const plus = used.find((o) => o.plus)?.plus || 0;
   return plus && chances[0] ? withBonus(chances, (chances[0] + plus) / chances[0]) : chances;
 }
@@ -682,10 +704,12 @@ export class Optimizer {
     const sure = need > 0 && st.misses >= need;
     const chances = sim.craft || !this.level ? null : sure ? sim.states.map((_, i) => (i ? 0 : 100)) : chancesOf(sim, this.level, st);
     const pct = (n) => `${fmt.format(Math.round(n * 100) / 100)} %`;
+    // Se enseña el porcentaje sin evento ni objetos y, al lado, lo que cambia con ellos.
+    const base = chances && chancesOf(sim, this.level, { ...st, event: false, used: new Set() });
     put(this.main.body,
       el("div", { class: "op-top" },
         slot(this.subjectIcon()),
-        el("div", {}, sim.states.map(([label, tone], i) => el("div", { class: `op-${tone}`, text: `${label}: ${chances ? pct(chances[i]) : "-"}` })),
+        el("div", {}, sim.states.map(([label, tone], i) => el("div", { class: `op-${tone}`, title: chances ? pct(chances[i]) : null, text: `${label}: ${chances ? pct(base[i]) + changeText(base[i], chances[i]) : "-"}` })),
           recipe ? [el("div", { class: "op-ok", text: `Nivel de héroe ${recipe.heroe}` }), el("div", { class: "muted", text: recipe.clase || "Todas las clases" })] : null)),
       el("div", { class: "op-name", text: sim.craft ? name : `${name}${st.level ? ` ${this.lv(st.level)}` : ""}${sim.bet && st.level ? ` ${RARE_NAMES[st.level]}` : ""}${st.level >= max ? " (máximo)" : ""}${st.broken ? ` · ${sim.brokenLabel}` : ""}` }),
       need ? el("div", { class: "op-pity" }, el("progress", { max: String(need), value: String(st.misses), "aria-label": "Barra de éxito garantizado" }),
@@ -793,7 +817,8 @@ export class Optimizer {
       sim.shell ? column("Mejoras de cada rango", ...this.gradeInputs.map(([g, input]) => el("label", { class: "op-check" }, `${g} +`, input))) : null,
       sim.options.length ? column("Usar objeto", ...sim.options.filter((o) => usable(o, st.type)).map(optionRow)) : null,
       column("Evento", el("label", { class: "op-check" }, el("input", { type: "checkbox", checked: st.event, onchange: (e) => { st.event = e.target.checked; this.render(); } }),
-        "+", number(st.eventPct, 0, 500, (n) => { st.eventPct = n; this.render(); }), "% de éxito")));
+        "+", number(st.eventPct, 0, 500, (n) => { st.eventPct = n; this.render(); }), "% de éxito")),
+      el("div", { class: "op-warn small op-notice", text: eventNotice(sim) }));
   }
 
   renderLevel() {

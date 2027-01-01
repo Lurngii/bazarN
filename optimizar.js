@@ -487,11 +487,7 @@ export class Optimizer {
     this.server = el("div", { class: "muted small" });
     this.rowsBox = el("div", { class: "op-prices" });
     this.reload = el("button", { type: "button", title: "Busca en NosBazar los precios de esta ventana y sustituye los que haya", text: "↻ Actualizar precios", onclick: () => this.updatePrices(this.windowPrices()) });
-    this.discountBox = el("input", { type: "checkbox", checked: this.discount, onchange: () => {
-      this.discount = this.discountBox.checked;
-      localStorage.setItem("gv.optimizar.descuento", this.discount ? "1" : "0");
-      this.render();
-    } });
+    this.discountBox = el("input", { type: "checkbox", checked: this.discount, onchange: () => this.setDiscount(this.discountBox.checked) });
     this.triesLabel = el("span");
     this.tries = el("input", { type: "number", min: "1", max: "99999", step: "1", oninput: () => this.triesChanged() });
     this.tries.addEventListener("change", () => { this.tries.value = String(this.st.tries); });
@@ -523,9 +519,10 @@ export class Optimizer {
     this.title = el("b");
     this.dialog = el("dialog", { class: "bz-dialog op-dialog card" },
       el("div", { class: "av-head" }, this.title, el("span", { class: "spacer" }), el("button", { type: "button", text: "Cerrar", onclick: () => this.dialog.close() })),
+      this.fairy.tabs,
       el("div", { class: "op-layout" },
-        el("div", { class: "op-left" }, this.main.box, this.settings, this.fairy.table.box, this.picker.box, this.stats.box),
-        el("div", { class: "op-right" }, this.pricePane.box, this.fairy.side.box, this.pity.box, this.average.box)));
+        el("div", { class: "op-left" }, this.main.box, this.fairy.main.box, this.settings, this.picker.box, this.fairy.editor.box, this.fairy.table.box, this.stats.box),
+        el("div", { class: "op-right" }, this.pricePane.box, this.fairy.side.box, this.fairy.prices.box, this.pity.box, this.average.box)));
 
     // Todos los materiales.
     this.listServer = el("div", { class: "muted small" });
@@ -588,17 +585,29 @@ export class Optimizer {
     this.frostaleRow.classList.toggle("hidden", !!this.sim.noFrostale);
     this.pity.box.classList.toggle("hidden", !this.sim.pityFrom);
     this.average.box.classList.toggle("hidden", !this.sim.bet);
-    this.fairy.show(!!this.sim.fairy);
     this.title.textContent = `⚒ ${this.sim.menu}`;
-    this.main.head.textContent = this.sim.menu;
-    this.settings.classList.toggle("hidden", !!this.sim.craft);
-    this.stats.box.classList.toggle("hidden", !!this.sim.craft);
+    this.main.head.textContent = this.sim.fairy ? "Mejorar" : this.sim.menu;
+    this.layout();
     this.tries.value = String(this.st.tries);
     this.rowsKey = "";
     this.renderSettings();
     this.renderPicker();
     this.render();
     if (!this.dialog.open) this.dialog.showModal();
+  }
+
+  // Qué recuadros se ven: las hadas tienen dos apartados y el crafteo no lleva ajustes ni estadísticas.
+  layout() {
+    const enchanting = this.fairy.enchanting;
+    for (const box of [this.main.box, this.picker.box, this.pricePane.box]) box.classList.toggle("hidden", enchanting);
+    for (const box of [this.settings, this.stats.box]) box.classList.toggle("hidden", enchanting || !!this.sim.craft);
+    this.fairy.show(!!this.sim.fairy);
+  }
+
+  setDiscount(on) {
+    this.discount = this.discountBox.checked = on;
+    localStorage.setItem("gv.optimizar.descuento", on ? "1" : "0");
+    this.render();
   }
 
   render() {
@@ -847,7 +856,7 @@ export class Optimizer {
   run() {
     const { sim, st, levels } = this;
     if (!st.subject) { this.say(`${sim.empty} abajo, en «Seleccionar».`, "warn"); this.renderMain(); return; }
-    if (st.preview) { this.say("Antes elige si te quedas con el encantamiento nuevo o con el de antes.", "warn"); this.renderMain(); return; }
+    if (st.preview) { this.say("Antes elige en «Encantar» si te quedas con el resultado nuevo o con el de antes.", "warn"); this.renderMain(); return; }
     const times = st.mode === "one" ? 1 : st.mode === "many" ? st.tries : MAX_ROLLS;
     if (st.mode === "until" && st.target <= st.level) { this.say(`Ya está en ${this.lv(st.level)}: elige ${sim.bet ? "una rareza" : "un nivel"} mayor en «Hasta alcanzar».`, "warn"); this.renderMain(); return; }
     const counts = sim.states.map(() => 0);
@@ -1172,6 +1181,7 @@ export class Optimizer {
   // ---- actualizar con NosBazar: solo cuando se pide, de uno en uno
   // Lo de la ventana abierta: la tirada actual y, si lo hay, lo que falte para los éxitos garantizados.
   windowPrices() {
+    if (this.sim.fairy) return this.fairy.priceList(this.needs).filter(([v]) => this.marketItem(v));
     const list = new Map(this.needs);
     for (const { items } of this.pityRows()) for (const { v, q } of items) if (!this.needs.has(v)) list.set(v, Math.max(q, list.get(v) || 0));
     for (const { list: rows } of this.averageRows()) for (const { item, need } of rows) if (!this.needs.has(item.v)) list.set(item.v, Math.max(Math.ceil(need), list.get(item.v) || 0));

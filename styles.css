@@ -336,6 +336,13 @@ kbd {
 .fy-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 3px 6px; border: 1px solid transparent; }
 .fy-row .grow { min-width: 200px; }
 .fy-row select { width: auto; max-width: 220px; padding: 3px 6px; font-size: 12px; }
+.fy-edit { display: flex; flex-direction: column; gap: 6px; }
+.fy-edit-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fy-edit-row > b { width: 24px; }
+.fy-edit-row select { width: auto; padding: 4px 6px; font-size: 12.5px; }
+.fy-edit-row select.grow { flex: 1 1 220px; min-width: 0; }
+.fy-edit-row > span { width: 150px; }
+.op-dialog .fy-edit-row input[type=number] { text-align: right; }
 .fy-new { border-color: var(--accent); }
 .fy-tag { margin-left: 8px; color: var(--accent); }
 .fy-table { max-height: 420px; overflow: auto; }

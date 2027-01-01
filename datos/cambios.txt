@@ -1,3 +1,9 @@
+# 2.1.1
+- La ventana de hadas tiene ahora dos apartados, «Mejorar» y «Encantar», cada uno con sus propios recuadros y precios. Los dos usan la misma hada.
+- En «Encantar» puedes poner las opciones de tu hada, con su letra y su valor, en el nivel en el que salió cada una.
+- En «Mejorar», la selección de hada está encima de la tabla de opciones, con los drones los primeros, y la tabla solo enseña los valores de cada letra.
+- Al cambiar a mano el nivel del hada, las opciones que ya tenía se conservan.
+
 # 2.1.0
 - Hadas: al mejorar se ve la opción nueva que consigue el hada, con su letra y su valor, y todas las que lleva.
 - Hadas: tabla con las opciones que pueden salir en cada nivel, sus valores y la probabilidad de cada una.

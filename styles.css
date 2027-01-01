@@ -577,3 +577,48 @@ kbd {
 .op-page .hr-chip { display: flex; flex-direction: column; align-items: center; gap: 0; padding: 4px 6px; }
 .op-page .hr-chip.on, .hr-row button.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .hr-chip.on b { color: var(--accent); }
+
+/* ficha de objeto y buscador de objetos */
+button.bz-open { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+button.bz-open.bz-name { display: block; font-weight: 700; white-space: normal; }
+button.bz-open.bz-name:hover { color: var(--accent); text-decoration: underline; }
+button.bz-open:hover { background: none; }
+button.bz-open-icon { flex: none; line-height: 0; }
+button.bz-open-icon:hover .bz-icon { border-color: var(--accent); }
+/* como las ventanas de información del juego: oscuras, con el texto centrado y cada dato de su color */
+.fo-dialog { max-width: 96vw; max-height: 92vh; padding: 0; border: 0; background: none; color: #c6cccd; font: 13px/1.35 Tahoma, Verdana, sans-serif; overflow: visible; }
+.fo-dialog[open] { display: flex; align-items: flex-start; gap: 4px; }
+.fo-dialog::backdrop { background: rgba(0, 0, 0, .55); }
+.fo-window { display: flex; flex-direction: column; width: min(330px, 94vw); max-height: 92vh; border: 1px solid #6d7777; outline: 1px solid #0b0f10; background: linear-gradient(#384244f2, #1b2122f2 42%, #141819f2); box-shadow: 0 10px 30px rgba(0, 0, 0, .6); }
+.fo-bar { display: flex; flex: none; align-items: center; justify-content: space-between; padding: 5px 5px 5px 8px; color: #fff; }
+.fo-dialog button { min-height: 0; font: inherit; }
+.fo-x { width: 17px; height: 17px; padding: 0; border: 1px solid #8f9797; border-radius: 2px; background: #2a3132; color: #fff; font-weight: 700; line-height: 1; }
+.fo-body { padding: 4px 14px 16px; overflow-y: auto; text-align: center; overflow-wrap: anywhere; scrollbar-width: thin; scrollbar-color: #4a5354 #1a1f20; }
+.fo-top { display: grid; grid-template-columns: 40px 1fr 40px; align-items: start; gap: 4px; }
+.fo-top .bz-icon { border: 0; background-color: transparent !important; }
+.fo-name { margin: 3px 0 0; color: #ecdc3c; font-size: inherit; font-weight: 400; }
+.fo-block { margin-top: 15px; }
+.fo-damage { color: #d3ee3a; }
+.fo-stat { color: #e6cfa4; }
+.fo-price { color: #e5565d; }
+.fo-effect { color: #e0935a; }
+.fo-text { color: #fff; white-space: pre-line; }
+.fo-note { color: #929b9c; font-size: 12px; }
+.fo-section + .fo-section { margin-top: 18px; }
+.fo-section h3 { margin: 0 0 6px; color: #fff; font-size: inherit; font-weight: 400; }
+.fo-recipe + .fo-recipe { margin-top: 10px; }
+.fo-dialog .fo-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 2px 4px; border: 0; border-radius: 2px; background: none; color: #e6cfa4; text-align: left; white-space: normal; }
+.fo-dialog .fo-item:hover { background: #ffffff1a; color: #fff; }
+.fo-item .bz-icon { zoom: .7; }
+.fo-dialog .fo-sim { display: block; width: 100%; padding: 3px 4px; border: 0; border-radius: 2px; background: none; color: #e0935a; text-decoration: underline; white-space: normal; }
+.fo-dialog .fo-sim:hover { background: #ffffff1a; color: #fff; }
+.fo-dialog .fo-back { display: block; margin: 0 0 6px; padding: 1px 7px; border: 1px solid #6d7777; border-radius: 2px; background: #2a3132; color: #fff; }
+@media (max-width: 700px) {
+  .fo-dialog { overflow-y: auto; }
+  .fo-dialog[open] { flex-direction: column; }
+  .fo-window { max-height: none; }
+}
+.fo-results { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 7px; }
+.op-page .fo-result { display: flex; align-items: center; gap: 9px; padding: 6px 8px; text-align: left; white-space: normal; }
+.fo-result > span:last-child { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.bn-bar input[type=number] { width: 58px; }

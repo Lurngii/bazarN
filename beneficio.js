@@ -152,7 +152,7 @@ export class Profit {
     this.reload = el("button", { type: "button", title: "Busca en NosBazar los precios de este crafteo y sustituye los que haya", text: "↻ Actualizar precios", onclick: () => this.op.updatePrices(this.sellable([this.picked])) });
     this.side = el("section", { class: "op-pane" }, this.sideHead, el("div", { class: "op-body" }, this.summary, this.rowsBox, this.op.progressBox(), el("div", { class: "row" }, this.reload)));
     this.page.replaceChildren(
-      el("div", { class: "av-head" }, el("b", { text: "⚒ Beneficio de crafteo" })),
+      el("div", { class: "av-head" }, el("b", { text: "Beneficio de crafteo" })),
       this.server,
       el("div", { class: "av-tabs bn-types", role: "group", "aria-label": "Tipos de crafteo; puedes elegir varios" }, this.typeButtons.map(([, button]) => button)),
       el("div", { class: "bn-bar" },

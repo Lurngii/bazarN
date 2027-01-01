@@ -195,7 +195,7 @@ export class Damage {
       this.load(await r.json());
     } catch (e) {
       console.warn("No puedo cargar los datos de daño:", e);
-      this.page.replaceChildren(el("div", { class: "av-head" }, el("b", { text: "⚒ Daño PvE" })), el("div", { class: "danger-text", text: "No he podido cargar los monstruos y las habilidades. Sal de esta página y vuelve a entrar." }));
+      this.page.replaceChildren(el("div", { class: "av-head" }, el("b", { text: "Daño PvE" })), el("div", { class: "danger-text", text: "No he podido cargar los monstruos y las habilidades. Sal de esta página y vuelve a entrar." }));
     }
     return true;
   }
@@ -283,7 +283,7 @@ export class Damage {
       el("div", { class: "small muted", text: "No cuenta los golpes que fallan ni los efectos negativos del monstruo. Cálculo aproximado: la fórmula no es oficial." })).box;
 
     this.undoButton = el("button", { type: "button", class: "ghost hidden", text: "Deshacer", onclick: () => this.undoClear() });
-    this.page.replaceChildren(el("div", { class: "av-head" }, el("b", { text: "⚒ Daño PvE" }), el("button", { type: "button", title: "Vacía el personaje, el equipo, la SP, los bonos, las capturas y el monstruo", text: "Limpiar todo", onclick: () => this.clearAll() }),
+    this.page.replaceChildren(el("div", { class: "av-head" }, el("b", { text: "Daño PvE" }), el("button", { type: "button", title: "Vacía el personaje, el equipo, la SP, los bonos, las capturas y el monstruo", text: "Limpiar todo", onclick: () => this.clearAll() }),
         el("button", { type: "button", title: "Con el mismo texto que «Compartir configuración» de NosApki", text: "Importar o exportar", onclick: () => this.toggleShare() }), this.undoButton), this.buildShare(),
       el("div", { class: "dm-layout" }, el("div", { class: "dm-column" }, me, equipment, this.buildCaptures(), passives, family, auto), el("div", { class: "dm-column dm-side" }, target, result, effects)));
     this.fixedSyncs = this.syncs.length; // los que siguen son de los campos del hueco abierto

@@ -1,3 +1,7 @@
+# 3.3.0
+- Ficha de objeto: pulsa el icono o el nombre de un anuncio del bazar y se abre una ventana como la del juego con sus estadísticas, efectos y descripción, qué monstruos lo sueltan y con qué probabilidad, con qué se fabrica y para qué sirve.
+- Nueva página «Objetos», con su botón en la cabecera: busca cualquier objeto del juego por nombre, categoría, clase y nivel, o solo los de héroe, los que se venden en el bazar, los que sueltan los monstruos o los que se fabrican, y abre su ficha.
+
 # 3.2.0
 - Nueva página «Horarios», con su botón en la cabecera: lo próximo de Batalla Instantánea, Asgobas, Arcoíris, Caligor, Amarok, Reino de la Muerte, Reino de los Vivos y los tres miniraids, con cuenta atrás y canales. Amarok y los reinos dicen si están abiertos o cerrados.
 - «Horarios»: con el botón «Alertas» de cada actividad se abre una ventana para marcar las horas a las que quieres un aviso, con cuántos minutos de antelación y con qué sonido. Suenan mientras la app esté abierta.

@@ -267,7 +267,7 @@ export class SpPoints {
     this.bonusBox = el("div", { class: "sl-bonuses" });
     this.bonusPane = pane("Bonos", el("div", { class: "muted small", text: "Lista entera: a la izquierda, el total de puntos que pide cada tramo; en verde, los que ya tienes. Cada tramo sustituye al anterior." }), this.bonusBox).box;
     this.pair = el("div", { class: "sl-pair" }, this.editors.map((editor) => editor.box));
-    page.append(el("div", { class: "av-head" }, el("b", { text: "⚒ Puntos de SP" })),
+    page.append(el("div", { class: "av-head" }, el("b", { text: "Puntos de SP" })),
       el("div", { class: "av-tabs", role: "group", "aria-label": "Una SP o dos" }, this.tabs), this.pair, this.comparePane, this.bonusPane);
     this.render();
   }

@@ -1,6 +1,7 @@
 // Saca los nombres en español y los iconos de los objetos de una instalación de NosTale (solo lee sus archivos)
 // y crea datos\objetos.json y datos\iconos.png, que la app usa en lugar de pedirlos a NosBazar,
-// y datos\dano.json, con los monstruos, especialistas, equipo y habilidades del simulador de daño.
+// datos\dano.json, con los monstruos, especialistas, equipo y habilidades del simulador de daño,
+// y datos\fichas.json, con las estadísticas, los efectos, la descripción y los monstruos que sueltan cada objeto.
 // Se compila y ejecuta con actualizar-datos.bat (C# 5).
 // Formatos según el código de NosBazar (https://github.com/hatz2/nosbazar, licencia MIT).
 using System;
@@ -63,6 +64,8 @@ static class ExtraerDatos
                 + "],\n\"gear\":[\n" + string.Join(",\n", gear)
                 + "],\n\"skills\":[\n" + string.Join(",\n", skills) + "]}\n", new UTF8Encoding(false));
             Console.WriteLine(enemies.Count + " monstruos, " + cards.Count + " especialistas, " + gear.Count + " piezas de equipo y " + skills.Count + " habilidades para el simulador de daño.");
+            int sheets = WriteSheets(tables, lang, latin, names, @"datos\fichas.json");
+            Console.WriteLine(sheets + " fichas de objetos.");
             return 0;
         }
         catch (Exception e)
@@ -308,6 +311,150 @@ static class ExtraerDatos
         }
         return list;
     }
+
+    // ---------------------------------------------------------------- fichas de objeto
+    // Qué es cada objeto; ficha.js tiene los nombres de estos números. -1: no es un objeto de verdad.
+    static int Kind(Dictionary<string, List<string[]>> r, string name)
+    {
+        string[] index = r["INDEX"][0];
+        if (name == "" || name == "?" || name == "No utilizar" || IsPseudoItem(name, index)) return -1;
+        int bag = Number(r, "INDEX", 1), type = Number(r, "INDEX", 2), sub = Number(r, "INDEX", 3), slot = Number(r, "INDEX", 4), icon = Number(r, "INDEX", 5);
+        if (bag == 0 || bag == 4 || bag == 8)
+        {
+            if (type == 0) return Number(r, "TYPE", 2) == 0 ? 27 : slot == 0 ? 0 : 1;
+            if (type == 1) return 2;
+            if (type == 2 || type == 3)
+                switch (slot)
+                {
+                    case 2: return 3; case 3: return 4; case 4: return 5; case 9: return 6; case 6: return 7; case 7: return 8; case 8: return 9;
+                    case 10: return 10; case 11: return 11; case 17: return 12; case 13: return 13; case 14: return 14; case 15: return 15; case 16: return 16;
+                    default: return 27;
+                }
+            return type == 4 ? (sub == 4 ? 18 : 17) : type == 5 ? 19 : type == 6 ? 20 : 27;
+        }
+        if (bag == 1 && type == 7 && (icon == TitleIcon || icon == TitleIcon + 1)) return 23;
+        if (bag == 1 && type == 4 && Number(r, "DATA", 1) == 1000) return 26;
+        if ((bag == 1 || bag == 9) && type == 5 || (bag == 2 || bag == 10) && (type == 1 || type == 2)) return 21;
+        if (bag == 2 && type == 3) return 24;
+        if (bag == 3) return 25;
+        return bag == 1 && (type == 1 || type == 2) || bag == 2 && (type == 0 || type == 5) ? 22 : 27;
+    }
+
+    // Efectos que no dicen nada: su frase no explica qué hacen.
+    static readonly HashSet<string> EmptyEffects = new HashSet<string> { "25.1", "25.3", "17.2" };
+    // Los que nombran otra cosa del juego: qué valor es (1 o 2) y si es un efecto (c) o un monstruo (m).
+    static readonly Dictionary<string, string> NamedEffects = new Dictionary<string, string> { { "24.2", "2c" }, { "25.0", "2c" }, { "86.1", "2c" }, { "95.1", "2c" }, { "95.2", "2c" }, { "95.4", "2c" }, { "128.3", "1c" }, { "26.2", "2m" }, { "104.2", "2m" } };
+    static readonly string[] WrongElement = { null, null, "al agua", "a la luz", "a las tinieblas" }; // 14.2 a 14.4: el cliente español dice siempre «al fuego»
+
+    // { "textos": las frases de los efectos, con %s donde va cada valor; "mobs": [nombre, nivel, nivel de héroe];
+    //   "fichas": número -> [qué es, nivel, 1 si es de héroe, clases (bits), datos, efectos, descripción, precio, monstruos] }
+    // Datos de las armas: daño mínimo y máximo, acierto, % de crítico y de daño crítico; de lo que protege: defensas de cerca, de lejos y mágica, esquivar y resistencias;
+    // de las joyas: nivel y número de opciones; de las hadas: elemento y %; de los amuletos: duración en décimas de segundo; de lo que se toma: HP y MP.
+    // Cada efecto: [frase, valores]. Monstruos: [monstruo, probabilidad en milésimas de %, cantidad].
+    static int WriteSheets(string tables, string lang, Encoding latin, Dictionary<string, string> names, string output)
+    {
+        Func<string, string, string> read = (file, entry) => latin.GetString(ReadText(file, entry));
+        Dictionary<string, string> mobNames = ReadNames(read(lang, "_code_es_monster.txt")), cardNames = ReadNames(read(lang, "_code_es_Card.txt")), phrases = ReadNames(read(lang, "_code_es_BCard.txt"));
+        string itemText = read(tables, "Item.dat"), mobText = read(tables, "monster.dat");
+        Dictionary<int, string> cards = new Dictionary<int, string>(), mobs = new Dictionary<int, string>();
+        foreach (Dictionary<string, List<string[]>> r in Records(read(tables, "Card.dat"))) cards[Number(r, "VNUM", 1)] = NameOf(r, cardNames);
+        Dictionary<int, Dictionary<string, List<string[]>>> effectTypes = new Dictionary<int, Dictionary<string, List<string[]>>>();
+        foreach (Dictionary<string, List<string[]>> r in Records(read(tables, "BCard.dat"))) effectTypes[Number(r, "VNUM", 1)] = r;
+
+        List<string> mobList = new List<string>();
+        Dictionary<string, int> mobAt = new Dictionary<string, int>();
+        Dictionary<int, List<string>> drops = new Dictionary<int, List<string>>();
+        foreach (Dictionary<string, List<string[]>> r in Records(mobText))
+        {
+            string name = NameOf(r, mobNames);
+            mobs[Number(r, "VNUM", 1)] = name;
+            if (name == "" || !r.ContainsKey("ITEM")) continue;
+            string row = "[" + Quote(name) + "," + Number(r, "LEVEL", 1) + "," + Number(r, "RACE", 3) + "]";
+            string[] item = r["ITEM"][0];
+            for (int i = 1; i + 2 < item.Length; i += 3)
+            {
+                int vnum = int.Parse(item[i]);
+                if (vnum <= 0 || int.Parse(item[i + 1]) <= 0) continue;
+                if (!mobAt.ContainsKey(row)) { mobAt[row] = mobList.Count; mobList.Add(row); }
+                if (!drops.ContainsKey(vnum)) drops[vnum] = new List<string>();
+                string drop = "[" + mobAt[row] + "," + item[i + 1] + "," + item[i + 2] + "]";
+                if (!drops[vnum].Contains(drop)) drops[vnum].Add(drop);
+            }
+        }
+
+        Dictionary<string, string> descriptions = Descriptions(itemText, read(lang, "_code_es_Item.txt"));
+        List<string> texts = new List<string>();
+        Dictionary<string, int> textAt = new Dictionary<string, int>();
+        List<string> sheets = new List<string>();
+        foreach (Dictionary<string, List<string[]>> r in Records(itemText))
+        {
+            if (!r.ContainsKey("INDEX") || r["INDEX"][0].Length < 6) continue;
+            int vnum = Number(r, "VNUM", 1), kind = Kind(r, NameOf(r, names));
+            if (kind < 0) continue;
+            List<string> effects = new List<string>();
+            string[] b = r.ContainsKey("BUFF") ? r["BUFF"][0] : new string[0];
+            for (int i = 1; i + 4 < b.Length; i += 5)
+            {
+                int type = int.Parse(b[i]), first = int.Parse(b[i + 1]), second = int.Parse(b[i + 2]), sub = int.Parse(b[i + 3]);
+                string key = type + "." + sub, text;
+                if (type <= 0 || EmptyEffects.Contains(key) || !effectTypes.ContainsKey(type)) continue;
+                Dictionary<string, List<string[]>> shape = effectTypes[type];
+                string line = "LIST" + (sub + 1) + "-" + (first < 0 ? 2 : 1);
+                if (!shape.ContainsKey(line) || !phrases.TryGetValue(shape[line][0][1], out text) || text == "") continue;
+                text = text.Replace("#13#10", " ").Replace("%%", "%").Replace("  ", " ").Trim();
+                if (type == 14 && sub > 1) text = text.Replace("al fuego", WrongElement[sub]);
+                string[] values = { Math.Abs(first / 4).ToString(), Math.Abs(second / 4).ToString() };
+                string named;
+                if (NamedEffects.TryGetValue(key, out named))
+                {
+                    int at = named[0] - '1';
+                    Dictionary<int, string> from = named[1] == 'c' ? cards : mobs;
+                    string found;
+                    if (!from.TryGetValue(int.Parse(values[at]), out found) || found == "") continue;
+                    values[at] = Quote(found);
+                }
+                if (text.StartsWith("[%s]")) Array.Reverse(values); // aquí el nombre va delante
+                int count = Regex.Matches(text, "%s").Count;
+                if (!textAt.ContainsKey(text)) { textAt[text] = texts.Count; texts.Add(Quote(text)); }
+                effects.Add("[" + string.Join(",", new[] { textAt[text].ToString() }.Concat(values.Take(count))) + "]");
+            }
+            Func<int, int, string> data = (from, count) => string.Join(",", Enumerable.Range(from, count).Select(i => Number(r, "DATA", i)));
+            string stats = kind <= 1 ? data(2, 5) : kind <= 6 ? data(2, 8) : kind <= 9 ? data(2, 2) : kind == 10 ? data(1, 2) : kind == 11 ? data(2, 1)
+                : kind == 21 ? Number(r, "DATA", 1) + "," + Number(r, "DATA", 3) : "";
+            bool worn = kind <= 9 || (kind >= 11 && kind <= 16);
+            string description;
+            descriptions.TryGetValue(vnum.ToString(), out description);
+            sheets.Add("\"" + vnum + "\":[" + kind + "," + (worn ? Number(r, "DATA", 1) : 0) + "," + Number(r, "FLAG", 21) + "," + (worn || kind == 10 || kind == 17 ? Number(r, "TYPE", 2) : 0) + ",[" + stats + "],[" + string.Join(",", effects) + "],"
+                + QuoteLines(description ?? "") + "," + Number(r, "VNUM", 2) + (drops.ContainsKey(vnum) ? ",[" + string.Join(",", drops[vnum]) + "]" : "") + "]");
+        }
+        File.WriteAllText(output, "{\"textos\":[\n" + string.Join(",\n", texts) + "],\n\"mobs\":[\n" + string.Join(",\n", mobList) + "],\n\"fichas\":{\n" + string.Join(",\n", sheets) + "}}\n", new UTF8Encoding(false));
+        return sheets.Count;
+    }
+
+    // La descripción de cada objeto: va en la línea que sigue a LINEDESC, con [n] en los cambios de línea.
+    static Dictionary<string, string> Descriptions(string text, string language)
+    {
+        Dictionary<string, string> lines = new Dictionary<string, string>(), found = new Dictionary<string, string>();
+        foreach (string line in language.Split(LineBreaks, StringSplitOptions.RemoveEmptyEntries))
+        {
+            int tab = line.IndexOf('\t');
+            if (tab > 0) lines[line.Substring(0, tab).Trim()] = line.Substring(tab + 1);
+        }
+        string vnum = null;
+        bool next = false;
+        foreach (string line in text.Split(LineBreaks, StringSplitOptions.RemoveEmptyEntries))
+        {
+            string[] p = line.Split(new[] { '\t', ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            if (p.Length == 0) continue;
+            string value;
+            if (next && vnum != null && lines.TryGetValue(p[0], out value)) found[vnum] = value.Replace("[n]", "\n").Replace('^', ' ').Trim();
+            next = p[0] == "LINEDESC";
+            if (p[0] == "VNUM") vnum = p[1];
+        }
+        return found;
+    }
+
+    static string QuoteLines(string s) { return "\"" + string.Join("\\n", s.Split('\n').Select(l => Quote(l.Trim())).Select(l => l.Substring(1, l.Length - 2))) + "\""; }
 
     // Habilidades de ataque de los personajes: [número, nombre, clase (0 a 4) o dueño según la tarjeta, tipo (0 cerca, 1 lejos, 2 magia,
     // 3 a 5 según la clase), 1 si usa el arma secundaria, elemento, ataque, elemento que suma, recarga en décimas,

@@ -495,8 +495,8 @@ export class Optimizer {
   }
 
   build({ root, wheelRoot, wheelPage, pointsPage, damagePage, profitPage }) {
-    const optimize = this.dropMenu("⚒ Optimizar ▾", Object.entries(SIMS).map(([key, sim]) => [key, sim.menu]));
-    const simulate = this.dropMenu("⚔ Simulación ▾", [["puntos", "Puntos de SP"], ["dano", "Daño PvE"], ["beneficio", "Beneficio de crafteo"]]);
+    const optimize = this.dropMenu("Optimizar ▾", Object.entries(SIMS).map(([key, sim]) => [key, sim.menu]));
+    const simulate = this.dropMenu("Simulación ▾", [["puntos", "Puntos de SP"], ["dano", "Daño PvE"], ["beneficio", "Beneficio de crafteo"]]);
     this.menus = { optimize, simulate };
     const pane = (title, ...children) => {
       const head = el("div", { class: "op-title", text: title });
@@ -555,7 +555,7 @@ export class Optimizer {
     this.listBody = el("div", { class: "op-list-body" });
     this.back = el("button", { type: "button", onclick: () => this.pages.go(this.key) });
     this.materialsPage.append(
-      el("div", { class: "av-head" }, el("b", { text: "⚒ Materiales y precios" }), el("span", { class: "spacer" }), this.back),
+      el("div", { class: "av-head" }, el("b", { text: "Materiales y precios" }), el("span", { class: "spacer" }), this.back),
       this.listServer,
       el("div", { class: "row" }, this.listFilter, el("button", { type: "button", class: "primary", title: "Busca todos en NosBazar y sustituye los precios que haya", text: "↻ Actualizar todos", onclick: () => this.updatePrices(this.allSellable()) })),
       this.progressBox(), this.listTabs, this.listBody);
@@ -587,6 +587,33 @@ export class Optimizer {
   // Lo que se puede fabricar y vender que no es equipo: los materiales de «Crafteo» y el resto de crafteos del juego.
   profitRecipes() {
     return [...Object.entries(data.recetas).map(([v, m]) => ({ v: Number(v), q: 1, g: data.grupos_receta[v], m })), ...(data.otros || [])];
+  }
+
+  // Lo que se sabe de un objeto para su ficha: con qué se fabrica, en qué recetas se gasta ([{ v, need }]) y en qué simuladores ([{ key, text }]).
+  async linksOf(v) {
+    await loadData();
+    const recipes = [...data.crafteo.map((r) => ({ v: r.v, q: 1, m: r.m })), ...this.profitRecipes()];
+    const used = new Map();
+    for (const r of recipes) {
+      const need = r.m.find(([item]) => item === v)?.[1];
+      if (need && !used.has(r.v)) used.set(r.v, need);
+    }
+    const sims = [];
+    for (const [key, sim] of Object.entries(SIMS)) {
+      if (sim.craft) continue;
+      const levels = data[key].niveles;
+      const at = levels.flatMap(({ m }, i) => (Object.values(m).some((list) => list.some(([item]) => item === v)) ? [i] : []));
+      const option = sim.options.find((o) => levels.some((_, i) => o.item(i) === v));
+      if (at.length) sims.push({ key, text: sim.menu + (sim.bet || at.length === levels.length ? "" : `, de +${at[0]} a +${at.at(-1) + 1}`) });
+      else if (option || sim.tools?.some(([item]) => item === v)) sims.push({ key, text: sim.menu });
+    }
+    return { made: recipes.filter((r) => r.v === v), used: [...used].map(([item, need]) => ({ v: item, need })), sims };
+  }
+
+  // Los objetos de los que se conoce alguna receta.
+  async madeItems() {
+    await loadData();
+    return new Set([...data.crafteo, ...this.profitRecipes()].map((r) => r.v));
   }
 
   async openProfit() {
@@ -654,7 +681,7 @@ export class Optimizer {
     this.frostaleRow.classList.toggle("hidden", !!this.sim.noFrostale);
     this.pity.box.classList.toggle("hidden", !this.sim.pityFrom);
     this.average.box.classList.toggle("hidden", !this.sim.bet);
-    this.title.textContent = `⚒ ${this.sim.menu}`;
+    this.title.textContent = this.sim.menu;
     this.main.head.textContent = this.sim.fairy ? "Mejorar" : this.sim.menu;
     this.layout();
     this.tries.value = String(this.st.tries);

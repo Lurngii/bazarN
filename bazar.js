@@ -427,7 +427,7 @@ export const ICON_CELL = 36;
 export const ICON_SHEET = "datos/iconos.png";
 // mobs: mascotas (1), compañeros (2) y demás personajes; sps, partnerSps y mounts: objetos que van dentro de otros.
 const local = { ready: false, items: {}, cols: 1, icons: new Map(), mobs: {}, sps: {}, partnerSps: [], mounts: [] };
-const localReady = fetch("datos/objetos.json")
+export const localReady = fetch("datos/objetos.json")
   .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
   .then((d) => {
     local.items = d.items;
@@ -1901,11 +1901,12 @@ export class BazarView {
 
     // Un portatarjetas lleno enseña la imagen de la especialista que guarda.
     const inside = itemInfo(containedVnum(it)).i;
-    const icon = iconEl(inside || info.i);
+    // Al pulsar el icono o el nombre se abre su ficha: la de lo que lleva dentro, si es un portatarjetas o una perla de montura.
+    const open = (children, cls) => (this.onOpenItem ? el("button", { type: "button", class: `ghost bz-open ${cls}`, title: "Ver su ficha", onclick: () => this.onOpenItem(containedVnum(it) || it.item_vnum) }, children) : el("div", { class: cls }, children));
     return el("div", { class: "bz-row" },
-      el("div", { class: "bz-item" }, icon,
+      el("div", { class: "bz-item" }, open([iconEl(inside || info.i)], "bz-open-icon"),
         el("div", { class: "bz-item-text" },
-          el("div", { class: "bz-name", text: info.n }),
+          open([info.n], "bz-name"),
           tags.length ? el("div", { class: "bz-tags" }, tags) : null,
           shells, holder)),
       el("span", { "data-label": "Cantidad", text: fmt.format(it.amount) }),

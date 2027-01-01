@@ -27,6 +27,7 @@ set META=%WINDIR%\System32\WinMetadata
  /resource:dano.js,web/dano.js ^
  /resource:beneficio.js,web/beneficio.js ^
  /resource:horarios.js,web/horarios.js ^
+ /resource:ficha.js,web/ficha.js ^
  /resource:compartir.js,web/compartir.js ^
  /resource:iconos.js,web/iconos.js ^
  /resource:cambios.js,web/cambios.js ^
@@ -42,6 +43,7 @@ set META=%WINDIR%\System32\WinMetadata
  /resource:datos\iconos.png,web/datos/iconos.png ^
  /resource:datos\perfeccion.png,web/datos/perfeccion.png ^
  /resource:datos\dano.json,web/datos/dano.json ^
+ /resource:datos\fichas.json,web/datos/fichas.json ^
  /resource:datos\nosapki.json,web/datos/nosapki.json ^
  /resource:datos\optimizacion.json,web/datos/optimizacion.json ^
  /resource:exe\Version.cs,web/exe/Version.cs ^

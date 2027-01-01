@@ -197,7 +197,7 @@ export class Schedule {
     const rows = [...new Set(ACTIVITIES.map((a) => a.row))].map((row) => el("div", { class: "hr-row" }, this.cards.filter((c) => c.activity.row === row).map((c) => c.box)));
     this.note = el("div", { class: "muted small" });
     this.page.append(
-      el("div", { class: "av-head" }, el("b", { text: "⏰ Horarios" }), el("span", { class: "spacer" }), el("span", { class: "small muted", text: "Hora del juego" }), this.clock),
+      el("div", { class: "av-head" }, el("b", { text: "Horarios" }), el("span", { class: "spacer" }), el("span", { class: "small muted", text: "Hora del juego" }), this.clock),
       el("label", { class: "op-check", title: "Cambia las horas de Batalla Instantánea y Batalla Instantánea de Asgobas" }, this.eventBox, el("b", { text: "Hay evento" }),
         el("span", { class: "muted small", text: "Márcalo cuando el juego tenga evento de Batalla Instantánea: esas dos cambian de horas y tienen sus propias alertas." })),
       this.note, ...rows);

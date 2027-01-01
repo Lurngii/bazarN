@@ -31,20 +31,22 @@ const pct = (n) => `${n.toLocaleString("es", { maximumFractionDigits: n < 1 ? 2 
 const valueText = (effect, value) => effect.n.replace("#", typeof value === "number" ? fmt.format(value) : value);
 export const effectText = (effects, { id, rank, value }) => `${letter(rank)}-${valueText(effects[id], value)}`;
 
-// Probabilidad (%) de cada letra con lo elegido: el evento sube S, A y B y lo que falta hasta 100 es C.
-export function rankWeights({ S, A, B }, low, boost = 1) {
-  const high = [S, A, B].map((n) => n * boost);
-  const sum = high.reduce((a, b) => a + b, 0);
-  const cut = sum > 100 ? 100 / sum : 1;
-  const rest = Math.max(0, 100 - sum * cut);
-  return { S: high[0] * cut, A: high[1] * cut, B: high[2] * cut, C: rest * (1 - low), c: rest * low };
+// Probabilidad (%) de cada letra con lo elegido: el evento sube S, A y B y lo que falta hasta 100 es C. Si se pasan de 100, mandan las más altas.
+export function rankWeights(ranks, low, boost = 1) {
+  const weights = {};
+  let rest = 100;
+  for (const r of ["S", "A", "B"]) {
+    weights[r] = Math.min(rest, ranks[r] * boost);
+    rest -= weights[r];
+  }
+  return { ...weights, C: rest * (1 - low), c: rest * low };
 }
 
-// De S, A y B caben dos como mucho; si una está completa, se reparte entre las demás.
+// De S, A y B caben dos como mucho. Lo de una completa pasa a la C y no a las demás: si no, con A y B llenas saldrían S a la fuerza.
 const openRanks = (weights, counts) => {
-  const open = RANKS.filter((r) => (counts[r] || 0) < (LIMITS[r] ?? Infinity) && weights[r] > 0);
-  const sum = open.reduce((n, r) => n + weights[r], 0);
-  return sum ? open.map((r) => [r, weights[r] / sum]) : [["C", 1]];
+  const full = (r) => (counts[r] || 0) >= (LIMITS[r] ?? Infinity);
+  const spare = RANKS.filter(full).reduce((n, r) => n + weights[r], 0);
+  return RANKS.filter((r) => !full(r)).map((r) => [r, (weights[r] + (r === "C" ? spare : 0)) / 100]).filter(([, p]) => p > 0);
 };
 
 function drawRank(weights, counts, random) {
@@ -122,7 +124,8 @@ export function sOdds(weights, list, kept) {
     each.push(s);
     [clean] = step(clean, true);
   });
-  return { any: list.length > kept.size ? Math.max(0, 1 - [...clean.values()].reduce((a, b) => a + b, 0)) : 0, each };
+  // Si no ha podido salir en ninguna es 0 exacto: la resta dejaría un resto de redondeo.
+  return { any: each.some((p) => p > 0) ? 1 - [...clean.values()].reduce((a, b) => a + b, 0) : 0, each };
 }
 
 export class Fairy {
@@ -442,7 +445,7 @@ export class Fairy {
       this.renderSide();
     });
     this.side.body.replaceChildren(
-      el("div", { class: "muted small", text: "Caben dos S, dos A y dos B como mucho." }),
+      el("div", { class: "muted small", text: "Caben dos S, dos A y dos B como mucho: si sale una letra que ya está completa, cuenta como C." }),
       el("b", { text: "Probabilidad de cada letra (supuesta)" }),
       el("div", { class: "fy-ranks" }, ["S", "A", "B"].map(input)),
       el("label", { class: "op-check" }, el("input", { type: "checkbox", checked: st.luck, onchange: (e) => { st.luck = e.target.checked; this.renderSide(); } }), "Evento de letras altas: +", luck, "%"),

@@ -443,9 +443,11 @@ export function pityCost(sim, levels, index, st) {
 
 // ---------------------------------------------------------------- ventana
 export class Optimizer {
-  // wheelRoot: el hueco de la NosRueda, que va aparte pero comparte los precios.
-  constructor(view, root, wheelRoot) {
+  // places: root y wheelRoot, los huecos de los botones; page y wheelPage, los de las páginas. La NosRueda va aparte pero comparte los precios.
+  constructor(view, places, pages) {
     this.view = view;
+    this.page = places.page;
+    this.pages = pages;
     this.states = {};              // lo que hay puesto en cada simulador
     this.prices = {};              // «servidor|objeto» → { p: precio } y, si es de NosBazar, t: cuándo, q: para cuántos, few: los que había si no bastaban
     this.stock = {};               // «servidor|objeto» → los que se tienen
@@ -457,7 +459,7 @@ export class Optimizer {
     this.crafted = new Set(JSON.parse(localStorage.getItem("gv.optimizar.craftear") || "[]")); // materiales que se craftean en vez de comprarse
     this.discount = localStorage.getItem("gv.optimizar.descuento") === "1";
     this.frostale = localStorage.getItem("gv.optimizar.frostale") === "1"; // vale para todos los simuladores
-    this.build(root, wheelRoot);
+    this.build(places);
     this.ready = Promise.all([dbSetting("optimizar-precios"), dbSetting("optimizar-inventario")]).then(([prices, stock]) => {
       // Antes se guardaba solo el número, y siempre era un precio puesto a mano.
       this.prices = Object.fromEntries(Object.entries(prices || {}).map(([k, p]) => [k, typeof p === "number" ? { p } : p]));
@@ -465,9 +467,9 @@ export class Optimizer {
     }).catch((e) => console.warn("No puedo leer los precios guardados:", e));
   }
 
-  build(root, wheelRoot) {
+  build({ root, wheelRoot, wheelPage }) {
     this.menu = el("div", { class: "op-menu card hidden", role: "menu" }, Object.entries(SIMS).map(([key, sim]) =>
-      el("button", { type: "button", class: "ghost", role: "menuitem", text: sim.menu, onclick: () => { this.toggleMenu(false); this.open(key); } })));
+      el("button", { type: "button", class: "ghost", role: "menuitem", text: sim.menu, onclick: () => { this.toggleMenu(false); this.pages.go(key); } })));
     this.menuButton = el("button", { type: "button", class: "op-open", "aria-haspopup": "menu", "aria-expanded": "false", text: "⚒ Optimizar ▾", onclick: () => this.toggleMenu(this.menu.classList.contains("hidden")) });
     const wrap = el("div", { class: "op-menu-wrap" }, this.menuButton, this.menu);
     document.addEventListener("click", (e) => { if (!wrap.contains(e.target)) this.toggleMenu(false); });
@@ -517,8 +519,7 @@ export class Optimizer {
     this.fairy = new Fairy(this, pane);
 
     this.title = el("b");
-    this.dialog = el("dialog", { class: "bz-dialog op-dialog card" },
-      el("div", { class: "av-head" }, this.title, el("span", { class: "spacer" }), el("button", { type: "button", text: "Cerrar", onclick: () => this.dialog.close() })),
+    this.page.append(el("div", { class: "av-head" }, this.title),
       this.fairy.tabs,
       el("div", { class: "op-layout" },
         el("div", { class: "op-left" }, this.main.box, this.fairy.main.box, this.settings, this.picker.box, this.fairy.editor.box, this.fairy.table.box, this.stats.box),
@@ -529,16 +530,27 @@ export class Optimizer {
     this.listFilter = el("input", { type: "search", placeholder: "Buscar en todas las secciones", "aria-label": "Buscar materiales por nombre en todas las secciones", oninput: () => this.filterMaterials() });
     this.listTabs = el("div", { class: "av-tabs", role: "group", "aria-label": "Secciones" });
     this.listBody = el("div", { class: "op-list-body" });
-    this.listDialog = el("dialog", { class: "bz-dialog op-dialog op-materials card", onclose: () => { if (this.dialog.open) this.render(); } },
+    this.listDialog = el("dialog", { class: "bz-dialog op-dialog op-materials card", onclose: () => { if (this.shown) this.render(); } },
       el("div", { class: "av-head" }, el("b", { text: "⚒ Materiales y precios" }), el("span", { class: "spacer" }), el("button", { type: "button", text: "Cerrar", onclick: () => this.listDialog.close() })),
       this.listServer,
       el("div", { class: "row" }, this.listFilter, el("button", { type: "button", class: "primary", title: "Busca todos en NosBazar y sustituye los precios que haya", text: "↻ Actualizar todos", onclick: () => this.updatePrices(this.allSellable()) })),
       this.progressBox(), this.listTabs, this.listBody);
-    root.append(el("button", { type: "button", class: "op-open", text: "Materiales y precios", onclick: () => this.openMaterials() }), wrap, this.dialog, this.listDialog);
-    this.wheel = new Wheel(this, wheelRoot);
+    root.append(el("button", { type: "button", class: "op-open", text: "Materiales y precios", onclick: () => this.openMaterials() }), wrap, this.listDialog);
+    this.wheel = new Wheel(this, wheelRoot, wheelPage);
+    for (const key of Object.keys(SIMS)) this.pages.add(key, { box: this.page, open: () => this.open(key) });
+    this.pages.add("nosrueda", { box: wheelPage, open: () => this.openWheel(), close: () => this.wheel.finish() });
+    this.pages.link(this.menuButton, Object.keys(SIMS));
+    this.pages.link(this.wheel.button, ["nosrueda"]);
   }
 
-  async openWheel() { if (await this.prepare()) this.wheel.open(data.ruleta); }
+  // Si ahora se está viendo un simulador.
+  get shown() { return !this.page.classList.contains("hidden"); }
+
+  async openWheel() {
+    if (!await this.prepare()) return false;
+    this.wheel.open(data.ruleta);
+    return true;
+  }
 
   toggleMenu(open) {
     this.menu.classList.toggle("hidden", !open);
@@ -568,8 +580,11 @@ export class Optimizer {
     }
   }
 
+  // Prepara la página de un simulador. Devuelve si se puede enseñar.
   async open(key) {
-    if (!await this.prepare()) return;
+    const turn = this.turn = {};
+    if (!await this.prepare()) return false;
+    if (turn !== this.turn) return true; // ya se ha pedido otro
     this.key = key;
     if (!this.states[key]) {
       const st = this.states[key] = newState();
@@ -593,7 +608,7 @@ export class Optimizer {
     this.renderSettings();
     this.renderPicker();
     this.render();
-    if (!this.dialog.open) this.dialog.showModal();
+    return true;
   }
 
   // Qué recuadros se ven: las hadas tienen dos apartados y el crafteo no lleva ajustes ni estadísticas.
@@ -1213,7 +1228,7 @@ export class Optimizer {
 
   // Tras cambiar un precio desde fuera de las filas: se repasa lo que esté abierto.
   pricesChanged() {
-    if (this.dialog.open) { this.renderPrices(); this.renderStatsIfNeeded(); }
+    if (this.shown && this.key) { this.renderPrices(); this.renderStatsIfNeeded(); }
     if (this.listDialog.open) for (const row of this.listRows) this.fillRow(row);
     this.wheel.refresh();
   }

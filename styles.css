@@ -248,10 +248,14 @@ kbd {
 .av-tab-form input { flex: 1; min-width: 140px; }
 .av-in-tab { padding: 1px 8px; border: 1px solid var(--border-strong); border-radius: 999px; color: var(--muted); font-size: 12px; }
 
-/* ---------- optimizar: ventanas oscuras con marco, como las del juego ---------- */
+/* ---------- optimizar: recuadros oscuros con marco, como las ventanas del juego ---------- */
+.op-page { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 16px; overflow-y: auto; }
+.op-page > * { flex: none; width: 100%; max-width: 1240px; }
+.op-page > .av-head { font-size: 17px; }
 #optimizer { display: flex; flex-wrap: wrap; gap: 8px; }
 .op-menu-wrap { position: relative; }
 .op-open { border-color: var(--border-strong); font-weight: 700; }
+.op-open.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .op-menu { position: absolute; z-index: 20; top: calc(100% + 6px); right: 0; display: flex; flex-direction: column; min-width: 220px; padding: 6px; box-shadow: 0 8px 24px rgba(0, 0, 0, .5); }
 .op-menu button { color: var(--text); text-align: left; }
 .op-dialog { width: min(1120px, 96vw); max-height: 94vh; overflow-y: auto; }
@@ -342,7 +346,7 @@ kbd {
 .fy-edit-row select { width: auto; padding: 4px 6px; font-size: 12.5px; }
 .fy-edit-row select.grow { flex: 1 1 220px; min-width: 0; }
 .fy-edit-row > span { width: 150px; }
-.op-dialog .fy-edit-row input[type=number] { text-align: right; }
+.op-page .fy-edit-row input[type=number] { text-align: right; }
 .fy-new { border-color: var(--accent); }
 .fy-tag { margin-left: 8px; color: var(--accent); }
 .fy-table { max-height: 420px; overflow: auto; }
@@ -355,8 +359,8 @@ kbd {
 .fy-side { display: flex; flex-direction: column; gap: 6px; }
 .op-check { display: flex; align-items: center; gap: 6px; }
 .op-check input[type=checkbox], .op-check input[type=radio] { flex: none; width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
-.op-dialog input[type=number] { width: 72px; padding: 4px 7px; border: 1px solid var(--border); border-radius: 6px; outline: none; background: var(--bg-deep); color: var(--text); font: inherit; }
-.op-dialog input[type=number]:focus { border-color: var(--accent); }
+.op-page input[type=number] { width: 72px; padding: 4px 7px; border: 1px solid var(--border); border-radius: 6px; outline: none; background: var(--bg-deep); color: var(--text); font: inherit; }
+.op-page input[type=number]:focus { border-color: var(--accent); }
 .op-group { display: flex; flex-direction: column; gap: 5px; }
 .op-cells { display: flex; flex-wrap: wrap; gap: 5px; }
 .op-cell { display: inline-flex; padding: 2px; border-radius: 4px; line-height: 0; }

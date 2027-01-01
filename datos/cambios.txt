@@ -1,3 +1,8 @@
+# 2.2.0
+- Los simuladores y la NosRueda ya no se abren en una ventana emergente: cada uno tiene su propia página, a pantalla completa.
+- Botón «Bazar» en la cabecera para volver. El botón de la página en la que estás queda marcado.
+- «Atrás» y «adelante» pasan de una página a otra, y al recargar sigues en la misma.
+
 # 2.1.2
 - Corregido el encantamiento de hadas: con un evento alto salían siempre dos S, casi siempre en los niveles +5 y +6. Ahora la probabilidad de sacar una S no cambia aunque ya haya dos A y dos B.
 

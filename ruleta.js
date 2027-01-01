@@ -66,8 +66,9 @@ const tone = (n) => (n < 0 ? "rl-loss" : "rl-gain");
 
 export class Wheel {
   // optimizer: guarda los precios y sabe buscarlos en NosBazar.
-  constructor(optimizer, root) {
+  constructor(optimizer, root, page) {
     this.op = optimizer;
+    this.page = page;
     this.st = { segments: 1, chance: 6.25, offer: 0, mode: "one", tries: 10, target: "any", sound: false };
     this.reset();
     const pane = (title, ...children) => {
@@ -83,13 +84,12 @@ export class Wheel {
     this.rowsBox = el("div", { class: "op-prices" });
     this.prices = pane("Precio de los premios", this.server, this.rowsBox, optimizer.progressBox(),
       el("div", { class: "row" }, el("button", { type: "button", text: "↻ Actualizar precios", onclick: () => optimizer.updatePrices(this.items().filter(([v]) => optimizer.marketItem(v))) })));
-    this.dialog = el("dialog", { class: "bz-dialog op-dialog card" },
-      el("div", { class: "av-head" }, el("b", { text: "NosRueda" }), el("span", { class: "spacer" }), el("button", { type: "button", text: "Cerrar", onclick: () => this.dialog.close() })),
+    page.append(el("div", { class: "av-head" }, el("b", { text: "NosRueda" })),
       el("div", { class: "rl-layout" },
         el("div", { class: "rl-side" }, this.settings.box, this.list.box), this.main, el("div", { class: "rl-side" }, this.won.box)),
       el("div", { class: "rl-bottom" }, this.odds.box, this.prices.box));
-    this.dialog.addEventListener("close", () => this.finish());
-    root.append(el("button", { type: "button", class: "op-open", text: "NosRueda", onclick: () => optimizer.openWheel() }), this.dialog);
+    this.button = el("button", { type: "button", class: "op-open", text: "NosRueda", onclick: () => optimizer.pages.go("nosrueda") });
+    root.append(this.button);
   }
 
   reset() { Object.assign(this.st, { spins: 0, mains: 0, paid: 0, back: 0, won: new Map(), slots: null, message: "", tone: "" }); }
@@ -100,7 +100,6 @@ export class Wheel {
     this.renderSettings();
     this.list.body.replaceChildren(this.table("Recompensas especiales", prizes.principales), this.table("Recompensas estándares", prizes.otros));
     this.render();
-    if (!this.dialog.open) this.dialog.showModal();
   }
 
   // Mientras gira no se enseña nada del resultado.
@@ -119,7 +118,7 @@ export class Wheel {
   }
 
   // Al cambiar un precio desde fuera.
-  refresh() { if (this.dialog.open) this.render(); }
+  refresh() { if (this.prizes && !this.page.classList.contains("hidden")) this.render(); }
 
   // ---- premios
   name({ n, o, nd }) {

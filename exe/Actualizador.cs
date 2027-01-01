@@ -1,7 +1,7 @@
 // Actualizaciones: mira si hay una versión publicada más nueva y, solo si se pide desde la app, la descarga y sustituye el .exe.
-// La versión publicada son tres archivos de GitHub Releases, creados con publicar.bat:
+// La versión publicada son dos archivos de GitHub Releases, creados con publicar.bat:
 //   version.txt     firma (primera línea) y, firmados, versión, SHA-256 y tamaño del .exe y novedades
-//   Mecapoluto.exe  el programa (y una copia, BazarNosTale.exe: el nombre que piden las versiones anteriores al cambio de nombre)
+//   Mecapoluto.exe  el programa
 // Solo se instala lo que esté firmado con la clave privada que corresponde a exe\clave-publica.xml.
 using System;
 using System.Collections.Generic;

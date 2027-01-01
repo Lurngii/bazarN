@@ -94,8 +94,8 @@ static class Publicar
             + "&body=" + Uri.EscapeDataString(notes);
         Console.WriteLine();
         Console.WriteLine("Versión " + next + " preparada. Falta publicarla en la página que se abre ahora:");
-        Console.WriteLine("  1. Arrastra al recuadro «Attach binaries» los TRES archivos de la carpeta publicar:");
-        Console.WriteLine("     Mecapoluto.exe, BazarNosTale.exe (el mismo, para quien tiene la app antigua) y version.txt");
+        Console.WriteLine("  1. Arrastra al recuadro «Attach binaries» los dos archivos de la carpeta publicar:");
+        Console.WriteLine("     Mecapoluto.exe y version.txt");
         Console.WriteLine("  2. Espera a que terminen de subir y pulsa «Publish release».");
         Console.WriteLine("No cambies la etiqueta (v" + next + "): la app la usa para descargarla.");
         Console.WriteLine();
@@ -208,7 +208,6 @@ static class Publicar
         using (RSACryptoServiceProvider rsa = LoadKey()) signature = Convert.ToBase64String(rsa.SignData(body, "SHA256"));
         Directory.CreateDirectory(folder);
         File.WriteAllBytes(Path.Combine(folder, "Mecapoluto.exe"), data);
-        File.WriteAllBytes(Path.Combine(folder, "BazarNosTale.exe"), data); // las versiones anteriores al cambio de nombre descargan este
         using (FileStream file = File.Create(Path.Combine(folder, "version.txt")))
         {
             byte[] first = Encoding.ASCII.GetBytes(signature + "\n");

@@ -3,7 +3,7 @@ import { LOCAL_APP } from "./bazar.js";
 import { ELEMENTS } from "./golpe.js";
 
 export const CAN_READ = LOCAL_APP;
-const SCALES = [4, 2];    // la letra del juego es pequeña: ampliada se lee mucho mejor. Con dos tamaños, lo que falla en uno suele salir en el otro
+const SCALES = [4, 6, 2]; // la letra del juego es pequeña: ampliada se lee mucho mejor. Con varios tamaños, lo que falla en uno suele salir en otro
 const MAX_SIDE = 8000;    // el lector de Windows admite hasta 10000
 const MAX_FILE = 15 * 1024 * 1024;
 
@@ -39,7 +39,7 @@ function enlarge(image, wanted) {
 async function recognize(canvas) {
   const r = await fetch("leer", { method: "POST", headers: { "X-Bazar-Leer": "1" }, body: await canvas.convertToBlob({ type: "image/png" }) });
   const text = await r.text();
-  if (!r.ok) throw new Error(r.status === 500 && text ? text : "Esta versión del programa no sabe leer capturas.");
+  if (!r.ok) throw new Error(r.status === 500 && text ? text : "Para leer las fichas de los objetos, abre la app con Mecapoluto.exe: desde servir.bat o el navegador no se puede.");
   return text;
 }
 
@@ -146,13 +146,14 @@ export function readCard(numbers) {
 }
 
 // Números como los lee el OCR: con puntos de millar y alguna letra en lugar de una cifra (IS% es 15%). No terminan a medias.
-const N = "(\\d[\\doil.,]*)(?![\\doil.,])";
+const N = "(\\d[\\doil.,]*|g(?![a-z]))(?![\\doil.,])"; // un 9 suelto se lee a veces como g
 const PCT = "(?<![a-z\\d])([\\doilsb][\\doilsb.,]*)\\s*(?:%|[09o°]/[0o])+";
-const toNumber = (text) => Number(text.replace(/o/g, "0").replace(/[il]/g, "1").replace(/s/g, "5").replace(/b/g, "8").replace(/[.,]/g, "")) || 0;
-const phrase = (text) => text.replaceAll(" ", "\\s*").replaceAll("{%}", PCT).replaceAll("{n}", `${N}(?!\\s*%)`);
+const toNumber = (text) => Number(text.replace(/o/g, "0").replace(/[il]/g, "1").replace(/s/g, "5").replace(/b/g, "8").replace(/g/g, "9").replace(/[.,]/g, "")) || 0;
+// «un» se pierde a menudo, y de «aumenta», «aumentan»… basta con el principio.
+const phrase = (text) => text.replaceAll(" un ", " (?:un )?").replace(/aument[a-z]+/g, "aument[a-z]*").replaceAll(" ", "\\s*").replaceAll("{%}", PCT).replaceAll("{n}", `${N}(?!\\s*%)`);
 
 // Frases de las conchas y de los efectos propios (runas y hadas incluidas) del cliente español, en minúsculas y sin acentos.
-const PHRASES = [
+const PHRASE_LIST = [
   ["attack", "danos aumentados :? {n}"], ["attackPct", "aumenta el dano :? {%}"],
   ["crit", "aumento de la oportunidad de golpes criticos :? {%}"], ["critDmg", "aumento de danos criticos :? {%}"],
   ["el1", "elemento fuego reforzado :? {n}"], ["el2", "elemento agua reforzado :? {n}"], ["el3", "elemento luz reforzado :? {n}"], ["el4", "aumenta el elemento tinieblas :? {n}"], ["elAll", "refuerza todos los elementos :? {n}"],
@@ -163,10 +164,12 @@ const PHRASES = [
   ["ownCrit", "la probabilidad de impacto critico aumenta en un {%}"], ["ownCritDmg", "el dano critico ha aumentado en (?:un )?{%}"], ["ownCritDmg", "aumenta el dano critico en un {%}"],
   ["ownEl1", "la energia de fuego ha aumentado (?:en )?{n}"], ["ownEl2", "la energia de agua ha aumentado (?:en )?{n}"], ["ownEl3", "la energia de la luz ha aumentado (?:en )?(?:un )?{n}"], ["ownEl4", "la energia de las tinieblas ha aumentado (?:en )?{n}"],
   ["ownElAll", "todos los elementos aumentan en {n}"], ["fairy", "aumenta en {n} el elemento del hada"], ["fairy", "el elemento de un hada equipada aumenta en {n}"],
-  ["resist", "disminuye la resistencia de cada uno de los elementos de tu oponente en (?:un )?{n}"],
+  ["resist", "disminuye la resistencia de cada [^|]{0,14}? elementos de tu oponente en (?:un )?{n}"],
   ...["al fuego", "al agua", "a la luz", "a las tinieblas"].map((name, i) => [`resist${i + 1}`, `disminuye la resistencia ${name} de tu oponente en (?:un )?{n}`]),
   ["monsters", "el dano contra monstruos aumenta en un {%}"], ["dragons", "el dano contra dragones de nivel alto aumenta en un {%}"],
-].map(([id, text]) => ({ id, regex: new RegExp(phrase(text), "g"), label: text.includes(" :?") ? new RegExp(phrase(`${text.split(" :?")[0]} :`)) : null }));
+];
+const PHRASES_TEXT = PHRASE_LIST.map(([, text]) => text);
+const PHRASES = PHRASE_LIST.map(([id, text]) => ({ id, regex: new RegExp(phrase(text), "g"), label: text.includes(" :?") ? new RegExp(phrase(`${text.split(" :?")[0]} :`)) : null }));
 // [tipo de efecto, expresión, si la probabilidad va antes que el porcentaje]
 const CHANCES = [
   ["attack", new RegExp(phrase("probabilidad del {%} de aumentar el poder de ataque en un {%}"), "g"), true],
@@ -177,8 +180,27 @@ const CHANCES = [
 const SL_NAMES = [["de los danos", "de ataque"], ["de la defensa", "de defensa"], ["del poder", "elemental"], ["de la energia", "de hp/mp"]];
 const SL_PHRASES = [
   ...SL_NAMES.map(([shell], i) => [`shell${i}`, `estadistica ${shell} s[li1] :? {n}`]), ["shellAll", "estadistica total de s[li1] :? {n}"],
-  ...SL_NAMES.map(([, own], i) => [`own${i}`, `los puntos de habilidad ${own} de tu especialista aumentan en {n}`]), ["ownAll", "todos los puntos de habilidad de tu especialista aumentan en {n}"],
+  ...SL_NAMES.map(([, own], i) => [`own${i}`, `(?:los puntos de )?habilidad ${own} de tu especialista aumentan en {n}`]), ["ownAll", "todos los puntos de habilidad de tu especialista aumentan en {n}"],
 ].map(([id, text]) => [id, new RegExp(phrase(text), "g")]);
+// El lector confunde las letras juntas: «al-rnenta» o «at-rrenta» por «aumenta». Cada palabra que no se conoce se cambia por la de las frases que más se le parece.
+const WORDS = [...new Set([...PHRASES_TEXT, ...SL_NAMES.flat(), "estadistica total puntos habilidad habilidades especialista probabilidad probabilidades aumentar defensa ignoren tallar runas critico criticos concentracion atacar enemigo nivel heroe rareza requiere modo maximo mejora concha actual poderes penalizador correspondiente"].join(" ").match(/[a-z]{5,}/g))];
+// Deja igual lo que se suele confundir, para comparar.
+const blur = (word) => word.replace(/[lti1]-/g, "u").replace(/-[l1]$/, "n").replace(/r[nr]|nn/g, "m").replace(/1/g, "l");
+const BLURRED = WORDS.map((word) => [word, blur(word)]);
+function repair(text) {
+  return text.replace(/\bbs\b/g, "los").replace(/\blego\b/g, "fuego").replace(/[a-z\d][a-z\d-]*[a-z\d]/g, (token) => {
+    const [, grade, word] = /^([cbas]-)?(.*)$/.exec(token);
+    if (word.length < 5 || word.replace(/[^a-z]/g, "").length < word.length * 0.7 || WORDS.includes(word)) return token;
+    const seen = blur(word);
+    let best = null, least = Infinity;
+    for (const [known, own] of BLURRED) {
+      if (Math.abs(own.length - seen.length) >= least) continue;
+      const wrong = edits(own, seen);
+      if (wrong < least && wrong <= (known.length < 7 ? 1 : Math.floor(known.length / 3.5))) { best = known; least = wrong; }
+    }
+    return best ? (grade || "") + best : token;
+  });
+}
 const HEAD = 160; // letras del principio de una ficha en las que se busca el nombre
 const RUNE_MARK = "¤";
 const MAIN = /solo armas principales|habilidades de runas|tallar runas/; // solo la principal lleva runas
@@ -188,12 +210,18 @@ const RANGES = [
   `danos?\\s*:?\\s*${N}\\s*[^\\d\\s%+.,a-z(/]{1,3}\\s*${N}`,
   `danos?\\s*:?\\s*${N}\\s+${N}`,
   "danos?\\s*:?\\s*(\\d{2,})[^\\d%+(/]{1,3}(\\d{2,})(?!\\d)",
+  "danos?\\s*:?\\s*([\\dils]{2,}?)(?:\\+0|n|[^\\da-z%(/]{1,2})([\\dils]{2,})(?![\\da-z])", // con alguna cifra leída como letra
   `${N}\\s*[~\\-–—]\\s*${N}`,
 ].map((text) => new RegExp(`${text}(?!\\s*%)`));
 
+const DAMAGE_LOST = /danos?\s*:\s*\(\s*\+/; // «Daños: (+90%)»
+const nameOf = (raw) => { const at = raw.search(/danos?\s*(?::\s*[\dils(]|\d)/); return at < 0 ? raw.split("\n\n")[0] : raw.slice(0, at).split("\n\n").at(-1); };
+const plusOf = (before) => { const m = /\+\s*(\d{1,2})(?![\d%])/.exec(before); return m ? Math.min(15, Number(m[1])) : 0; };
+
 // Lo que se entiende del texto de una captura. weapon y fairy son null si no salen; missing, las opciones de las que no se ha leído el número.
 export function readGear(text) {
-  const clean = plainText(text)
+  const raw = plainText(text); // para el nombre, que no lleva palabras de las frases
+  const clean = repair(raw)
     .replace(/\bei\b/g, "el").replace(/\bcr[il1]?[il1t]{1,2}c(os?)\b/g, "critic$1");
   const whole = clean.replace(/\s+/g, " ");
   // La ventana de las runas va detrás de una marca: así se sabe qué opciones son suyas.
@@ -220,7 +248,7 @@ export function readGear(text) {
   }
 
   // El nombre va arriba del todo.
-  let weapon = null, head = windows[0][0].replace(/\s+/g, " ").slice(0, HEAD);
+  let weapon = null, head = raw.split("\n\n")[0].split(/tallar runas|habilidades de runas/)[0].replace(/\s+/g, " ").slice(0, HEAD);
   const range = fairy ? null : RANGES.reduce((found, regex) => found || regex.exec(rest), null);
   if (range) {
     const [min, max] = [toNumber(range[1]), toNumber(range[2])];
@@ -231,24 +259,29 @@ export function readGear(text) {
       const crit = find(`${PCT}\\s*probabilidad`, `critico[^%|]{0,20}probabilidad[^\\d%|]{0,12}${PCT}`, `critico[^\\d%|]{0,12}${PCT}`);
       const critDmg = find(`${PCT}\\s*critico`, `critico[^|]{0,40}danos?[^\\d%|]{0,12}${PCT}`, `critico[^\\d%|]{0,12}\\d+\\s*%[^\\d%|]{0,12}${PCT}`);
       // La mejora va en el nombre, lo último con un + antes del daño en su misma ventana.
-      const before = clean.slice(0, clean.search(/danos?\s*:?\s*\d/)).split("\n\n").at(-1);
+      const before = nameOf(raw);
       head = before.replace(/\s+/g, " ");
-      const plus = /\+\s*(\d{1,2})(?![\d%])/.exec(before);
-      weapon = { min, max, plus: plus ? Math.min(15, Number(plus[1])) : 0, crit, critDmg };
+      weapon = { min, max, plus: plusOf(before), crit, critDmg };
     }
+  } else if (!fairy && DAMAGE_LOST.test(raw)) { // es un arma, aunque su daño no se haya podido leer
+    const before = nameOf(raw);
+    head = before.replace(/\s+/g, " ");
+    weapon = { min: 0, max: 0, plus: plusOf(before), crit: 0, critDmg: 0 };
   }
   return { weapon, head, fairy, options, runes, chances, missing, sl, main: MAIN.test(whole) };
 }
 
+// Letras que no coinciden entre dos palabras.
+const edits = (a, b) => compare(a, b, Array.from({ length: b.length + 1 }, (_, i) => i)).at(-1);
 // Letras que no coinciden entre un nombre y el trozo del texto que más se le parece.
-function distance(name, text) {
-  let row = new Array(text.length + 1).fill(0);
+const distance = (name, text) => Math.min(...compare(name, text, new Array(text.length + 1).fill(0)));
+function compare(name, text, row) {
   for (let i = 1; i <= name.length; i++) {
     const next = [i];
     for (let j = 1; j <= text.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (name[i - 1] === text[j - 1] ? 0 : 1));
     row = next;
   }
-  return Math.min(...row);
+  return row;
 }
 
 // Qué pieza de la lista es la de la captura, aunque el lector falle alguna letra del nombre; null si ninguna se parece bastante.
@@ -268,29 +301,32 @@ export function findPiece({ weapon, fairy, head }, pieces) {
   return best;
 }
 
-// Une las lecturas de una misma captura: manda la primera, las demás rellenan lo que le falte y lo que no coincide se marca como dudoso.
-export function mergeGear([first, ...others]) {
-  const gear = structuredClone(first);
+// Une las lecturas de una misma captura: de cada número vale el que más se repite y, si empatan, el primero. Si no coinciden y ninguno se repite, es dudoso.
+export function mergeGear(gears) {
+  const gear = structuredClone(gears[0]);
   gear.doubts = [];
-  const fill = (to, from, prefix = "") => {
-    for (const [id, value] of Object.entries(from)) {
-      if (!value || to[id] === value) continue;
-      if (!to[id]) to[id] = value;
-      else gear.doubts.push(prefix + id);
+  const vote = (lists, prefix = "") => {
+    const out = {};
+    for (const id of new Set(lists.flatMap((list) => Object.keys(list)))) {
+      const values = lists.map((list) => list[id]).filter(Boolean);
+      const times = (v) => values.filter((x) => x === v).length;
+      const best = values.reduce((a, b) => (times(b) > times(a) ? b : a), values[0]);
+      out[id] = best || 0;
+      if (values.some((v) => v !== best) && times(best) < 2) gear.doubts.push(prefix + id);
     }
+    return out;
   };
-  for (const other of others) {
-    gear.missing = gear.missing.filter((id) => !other.options[id]);
-    if (gear.weapon && other.weapon) fill(gear.weapon, other.weapon, "weapon.");
-    gear.weapon ??= other.weapon;
-    gear.head += ` | ${other.head}`;
-    if (gear.fairy && other.fairy) fill(gear.fairy, other.fairy, "fairy.");
-    gear.fairy ??= other.fairy;
-    fill(gear.options, other.options);
-    fill(gear.runes, other.runes, "runes.");
-    for (const c of other.chances) if (!gear.chances.some((x) => x.kind === c.kind)) gear.chances.push(c);
-    fill(gear.sl, other.sl, "sl.");
-    gear.main ||= other.main;
-  }
+  const all = (key) => gears.map((g) => g[key]).filter(Boolean);
+  gear.weapon = all("weapon").length ? vote(all("weapon"), "weapon.") : null;
+  gear.fairy = all("fairy").length ? vote(all("fairy"), "fairy.") : null;
+  gear.options = vote(all("options"));
+  gear.runes = vote(all("runes"), "runes.");
+  gear.sl = vote(all("sl"), "sl.");
+  gear.head = all("head").join(" | ");
+  gear.main = gears.some((g) => g.main);
+  gear.missing = [...new Set(gears.flatMap((g) => g.missing))].filter((id) => !gear.options[id]);
+  if (gear.weapon && !gear.weapon.max) gear.missing.push("weapon.min", "weapon.max");
+  gear.chances = [];
+  for (const c of gears.flatMap((g) => g.chances)) if (!gear.chances.some((x) => x.kind === c.kind)) gear.chances.push(c);
   return gear;
 }

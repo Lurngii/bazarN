@@ -1,3 +1,10 @@
+# 3.2.0
+- Nueva página «Horarios», con su botón en la cabecera: lo próximo de Batalla Instantánea, Asgobas, Arcoíris, Caligor, Amarok, Reino de la Muerte, Reino de los Vivos y los tres miniraids, con cuenta atrás y canales. Amarok y los reinos dicen si están abiertos o cerrados.
+- «Horarios»: con el botón «Alertas» de cada actividad se abre una ventana para marcar las horas a las que quieres un aviso, con cuántos minutos de antelación y con qué sonido. Suenan mientras la app esté abierta.
+- «Horarios»: la casilla «Hay evento» cambia las horas de Batalla Instantánea y Asgobas, que tienen alertas aparte para esos días.
+- «Daño PvE»: las capturas de armas se leen mejor. Ya no se pierden el daño, las conchas ni las runas cuando el lector de Windows confunde letras, y el arma se reconoce aunque no se lea su daño.
+- «Daño PvE»: si abres la app con servir.bat, las capturas avisan de que las fichas solo se leen desde Mecapoluto.exe.
+
 # 3.1.1
 - «Beneficio de crafteo»: los tipos son ahora botones y puedes elegir varios a la vez. Hay más: bosses y raids, mejora de SP, polvo de concha, ingredientes de cocina, manuales, Torre Celestial y eventos. Un objeto puede estar en más de uno.
 - «Beneficio de crafteo»: los platos de la SP de cocina tienen su propio tipo, «Comida de la SP de cocina», y ya no salen mezclados con el resto de la comida.

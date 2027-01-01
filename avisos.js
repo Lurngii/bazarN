@@ -76,7 +76,7 @@ const TONES = {
   coin: { type: "square", notes: [[987.8, 0, 0.09], [1318.5, 0.09, 0.45]] },
   alarm: { type: "triangle", notes: [[740, 0, 0.18], [988, 0.2, 0.18], [740, 0.4, 0.18], [988, 0.6, 0.3]] },
 };
-const SOUNDS = [["bell", "Campanilla (por defecto)"], ["coin", "Moneda"], ["alarm", "Alarma"], ["custom", "Mi sonido"], ["none", "Sin sonido"]];
+export const SOUNDS = [["bell", "Campanilla (por defecto)"], ["coin", "Moneda"], ["alarm", "Alarma"], ["custom", "Mi sonido"], ["none", "Sin sonido"]];
 const SAME = "general"; // en una pestaña: el sonido general, el de «Todos»
 const MAX_SOUND_BYTES = 5 * 1024 * 1024;
 
@@ -96,7 +96,7 @@ const audioContext = () => audio ||= new AudioContext();
 // El navegador solo deja sonar tras una primera pulsación en la página (el .exe no tiene ese límite).
 document.addEventListener("pointerdown", () => audioContext().resume(), { once: true });
 
-async function playSound({ sound, volume, file }) {
+export async function playSound({ sound, volume, file }) {
   if (sound === "none") return;
   const ctx = audioContext();
   if (ctx.state === "suspended") await Promise.race([ctx.resume(), sleep(500)]);
@@ -373,13 +373,14 @@ export class Alerts {
     this.system(tab ? `${tab.name} · ${a.name}` : a.name, text);
   }
 
-  async system(title, text) {
+  // open: qué enseñar al pulsar la notificación.
+  async system(title, text, open = () => this.open()) {
     if (await this.tellDesktop(title, text, this.unread)) return;
     if ("Notification" in window && Notification.permission === "granted") {
       const options = { body: text, icon: "icons/icon-192.png" };
       try {
         const n = new Notification(title, options);
-        n.onclick = () => { window.focus(); this.open(); n.close(); };
+        n.onclick = () => { window.focus(); open(); n.close(); };
       } catch {
         // En los móviles solo se pueden enseñar a través del service worker.
         (await navigator.serviceWorker?.getRegistration())?.showNotification(title, options);

@@ -26,6 +26,7 @@ set META=%WINDIR%\System32\WinMetadata
  /resource:ventana.js,web/ventana.js ^
  /resource:dano.js,web/dano.js ^
  /resource:beneficio.js,web/beneficio.js ^
+ /resource:horarios.js,web/horarios.js ^
  /resource:compartir.js,web/compartir.js ^
  /resource:iconos.js,web/iconos.js ^
  /resource:cambios.js,web/cambios.js ^

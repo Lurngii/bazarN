@@ -95,6 +95,8 @@ export function usePiece(gear, piece) {
   // Los puntos de SP que no son de la concha vienen de las runas, si las hay, o de la pieza.
   if (piece.slot !== 1 && !Object.keys(gear.runes).length) gear.sl = Object.fromEntries(Object.entries(gear.sl).filter(([id]) => id.startsWith("shell")));
   gear.piece = piece;
+  // Sin el daño de la captura, vale el de la lista, que es el del arma sin rareza.
+  if (gear.weapon && !gear.weapon.max) for (const key of ["min", "max", "crit", "critDmg"]) gear.weapon[key] = piece[key];
 }
 
 // La única clase que puede llevar una pieza o una tarjeta; -1 si son varias.

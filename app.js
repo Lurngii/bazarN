@@ -5,6 +5,7 @@ import { Updates } from "./actualizar.js";
 import { Optimizer } from "./optimizar.js";
 import { Changes } from "./cambios.js";
 import { Pages } from "./paginas.js";
+import { Schedule } from "./horarios.js";
 
 const view = new BazarView(document.getElementById("bazarView"));
 view.show();
@@ -13,9 +14,10 @@ const home = document.getElementById("home");
 home.addEventListener("click", () => pages.go(""));
 pages.link(home, [""]);
 new Optimizer(view, { root: document.getElementById("optimizer"), page: document.getElementById("optimizerPage"), wheelRoot: document.getElementById("wheel"), wheelPage: document.getElementById("wheelPage"), pointsPage: document.getElementById("pointsPage"), damagePage: document.getElementById("damagePage"), materialsPage: document.getElementById("materialsPage"), profitPage: document.getElementById("profitPage") }, pages);
+const alerts = new Alerts(view, document.getElementById("alerts"));
+new Schedule(document.getElementById("schedule"), document.getElementById("schedulePage"), pages, alerts);
 pages.show(); // al recargar se vuelve a la misma página
 new MutationObserver(() => pages.refresh()).observe(view.f.server, { childList: true }); // los precios van por servidor y la lista llega después
-new Alerts(view, document.getElementById("alerts"));
 new Updates(view, document.getElementById("updates"));
 
 // Los campos de número se usan como los de texto: ni las flechas del teclado ni la rueda del ratón cambian lo escrito.

@@ -1,3 +1,11 @@
+# 2.1.0
+- Hadas: al mejorar se ve la opción nueva que consigue el hada, con su letra y su valor, y todas las que lleva.
+- Hadas: tabla con las opciones que pueden salir en cada nivel, sus valores y la probabilidad de cada una.
+- Hadas: ya se puede encantar con transductores y ver lo que cuesta de media sacar una S. El juego no publica la probabilidad de cada letra: la que viene puesta es orientativa y se puede cambiar.
+- Hadas: añadidos el bloqueo de efecto, el pergamino de selección, el set de restablecimiento y el martillo.
+- Mejora de conchas: se puede quitar la última mejora con el abrillantador o volver a +0 con el limpiador.
+- Los iconos de toda la app se ven más suaves y definidos. Se nota sobre todo con zoom y en pantallas al 125 % o más.
+
 # 2.0.4
 - Los materiales de crafteo están separados por actos (8, 9 y 10), y puedes actualizar los precios de cada acto con un botón.
 - El equipo del que se parte ya no cuenta en el coste de los crafteos ni sale en la lista de materiales: se da por hecho que ya lo tienes.

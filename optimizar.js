@@ -4,8 +4,11 @@
 import { GRADE_COLORS, RARE_COLORS, RARE_NAMES, apiSearch, dbSetting, el, fmt, gradeIndex, iconEl, itemInfo, loadItems, shellText, sleep } from "./bazar.js";
 import { parsePrice } from "./avisos.js";
 import { Wheel } from "./ruleta.js";
+import { EXTRAS, Fairy } from "./hadas.js";
 
 const GOLD = 1046;
+const SHELL_UNDO = 13447;         // Abrillantador de mejoras de conchas
+const SHELL_CLEAN = 13449;        // Limpiador de mejoras de conchas
 const PAGE = 30;                  // anuncios por página de NosBazar
 const GROUP = 30;                 // materiales que se piden juntos a NosBazar
 const RETRIES = 3;                // si NosBazar rechaza una petición
@@ -59,6 +62,7 @@ const SIMS = {
   },
   conchas: {
     menu: "Mejora de conchas", button: "Mejorar", empty: "Elige el rango de la concha", shell: true,
+    tools: [[SHELL_UNDO, 1], [SHELL_CLEAN, 1]],
     states: [["Éxito", "ok", "up"], ["Fallo gordo", "warn", "down"], ["Fallo", "bad"]],
     options: [
       { id: "protect", group: "scroll", label: "Pergamino de protección", item: () => 13448, saves: 1 },
@@ -73,7 +77,7 @@ const SIMS = {
     options: [{ id: "protect", label: "Pergamino de guardado", item: () => 5815, saves: 1 }],
   },
   hadas: {
-    menu: "Hadas", button: "Mejorar", empty: "Elige un hada",
+    menu: "Hadas", button: "Mejorar", empty: "Elige un hada", fairy: true, tools: EXTRAS,
     states: [["Éxito", "ok", "up"], ["Nivel fijado", "warn", "broken"], ["Fallo", "bad"]], brokenLabel: "Nivel fijado",
     options: [
       { id: "protect", label: "Pergamino protector de Hada", item: () => 13200, saves: 1 },
@@ -514,13 +518,14 @@ export class Optimizer {
     this.server.after(this.frostaleRow);
     this.pity = pane("Éxito garantizado");
     this.average = pane("Coste medio");
+    this.fairy = new Fairy(this, pane);
 
     this.title = el("b");
     this.dialog = el("dialog", { class: "bz-dialog op-dialog card" },
       el("div", { class: "av-head" }, this.title, el("span", { class: "spacer" }), el("button", { type: "button", text: "Cerrar", onclick: () => this.dialog.close() })),
       el("div", { class: "op-layout" },
-        el("div", { class: "op-left" }, this.main.box, this.settings, this.picker.box, this.stats.box),
-        el("div", { class: "op-right" }, this.pricePane.box, this.pity.box, this.average.box)));
+        el("div", { class: "op-left" }, this.main.box, this.settings, this.fairy.table.box, this.picker.box, this.stats.box),
+        el("div", { class: "op-right" }, this.pricePane.box, this.fairy.side.box, this.pity.box, this.average.box)));
 
     // Todos los materiales.
     this.listServer = el("div", { class: "muted small" });
@@ -575,6 +580,7 @@ export class Optimizer {
       else st.type = data[key].grupos?.[0][1] || "0";
       if (key === "perfeccion") st.points = PERFECTION_STATS.map(() => 0);
       if (this.sim.shell) st.shell = [];
+      if (this.sim.fairy) this.fairy.init(data[key]);
       if (this.sim.shell || this.sim.bet) st.subject = data[key].grupos[0][2][0][0];
       st.target = this.levels.length;
     }
@@ -582,6 +588,7 @@ export class Optimizer {
     this.frostaleRow.classList.toggle("hidden", !!this.sim.noFrostale);
     this.pity.box.classList.toggle("hidden", !this.sim.pityFrom);
     this.average.box.classList.toggle("hidden", !this.sim.bet);
+    this.fairy.show(!!this.sim.fairy);
     this.title.textContent = `⚒ ${this.sim.menu}`;
     this.main.head.textContent = this.sim.menu;
     this.settings.classList.toggle("hidden", !!this.sim.craft);
@@ -649,6 +656,10 @@ export class Optimizer {
         cost.items.map(({ v, q }) => this.material(v, q))) : null,
       sim.craft ? null : el("div", { class: "op-go" }, el("button", { type: "button", class: "op-button", disabled: !this.level, text: sim.button, onclick: () => this.run() })),
       el("div", { class: `op-message ${st.tone ? `op-${st.tone}` : ""}`, role: "status", text: st.message }),
+      sim.fairy ? this.fairy.box() : null,
+      sim.shell && st.level ? el("div", { class: "row op-tools" },
+        el("button", { type: "button", disabled: st.undone, title: st.undone ? "No se puede usar dos veces seguidas: antes hay que volver a mejorar" : "Gasta 1 Abrillantador de mejoras de conchas", text: "Quitar la última mejora", onclick: () => this.undoShell(false) }),
+        el("button", { type: "button", title: "Gasta 1 Limpiador de mejoras de conchas", text: "Volver a +0", onclick: () => this.undoShell(true) })) : null,
       st.points ? el("div", { class: "op-points" }, PERFECTION_STATS.map(([label], i) => el("div", {}, el("span", { class: "muted", text: label }), el("b", { text: `+${st.points[i]}` })))) : null,
       sim.bet && chances ? this.betBox(chances[0]) : null,
       sim.note ? el("div", { class: "muted small", text: sim.note }) : null);
@@ -807,9 +818,23 @@ export class Optimizer {
 
   // Los puntos de perfección y las mejoras de cada rango de la concha, al cambiar el nivel a mano.
   resetPoints() {
-    if (this.sim.shell) this.st.shell = shellOrder(this.st.type, this.st.level);
+    if (this.sim.shell) { this.st.shell = shellOrder(this.st.type, this.st.level); this.st.undone = false; }
     if (this.sim.bet) this.rollShells();
+    if (this.sim.fairy) this.fairy.reset();
     if (this.st.points) this.st.points = PERFECTION_STATS.map(() => 0);
+  }
+
+  // El abrillantador quita la última mejora (no dos veces seguidas) y el limpiador, todas.
+  undoShell(all) {
+    const { st } = this;
+    const item = all ? SHELL_CLEAN : SHELL_UNDO;
+    st.spent[item] = (st.spent[item] || 0) + 1;
+    const grade = st.shell.at(-1);
+    st.shell = all ? [] : st.shell.slice(0, -1);
+    st.level = st.shell.length;
+    st.undone = !all;
+    this.say(all ? "La concha vuelve a +0." : `Quitada la última mejora (rango ${grade}): baja a +${st.level}.`, "warn");
+    this.render();
   }
 
   // Cada nivel de perfección da puntos a una característica al azar: 1 hasta el 60, 2 hasta el 80 y de 3 a 5 después.
@@ -822,9 +847,11 @@ export class Optimizer {
   run() {
     const { sim, st, levels } = this;
     if (!st.subject) { this.say(`${sim.empty} abajo, en «Seleccionar».`, "warn"); this.renderMain(); return; }
+    if (st.preview) { this.say("Antes elige si te quedas con el encantamiento nuevo o con el de antes.", "warn"); this.renderMain(); return; }
     const times = st.mode === "one" ? 1 : st.mode === "many" ? st.tries : MAX_ROLLS;
     if (st.mode === "until" && st.target <= st.level) { this.say(`Ya está en ${this.lv(st.level)}: elige ${sim.bet ? "una rareza" : "un nivel"} mayor en «Hasta alcanzar».`, "warn"); this.renderMain(); return; }
     const counts = sim.states.map(() => 0);
+    st.fresh = 0; // opciones de hada conseguidas en esta tanda
     let last = null;
     let done = 0;
     while (done < times && levels[st.level] && !(st.mode === "until" && st.level >= st.target)) {
@@ -834,6 +861,8 @@ export class Optimizer {
       done++;
       counts[result.state]++;
       if (result.effect === "up" && st.points) this.addPoints(st.level);
+      if (result.effect === "up" && sim.shell) st.undone = false;
+      if (result.effect === "up" && sim.fairy) this.fairy.add(st.level);
       if (result.effect === "bet" && (result.reroll || !st.shells.length)) this.rollShells(); // el que no tenía opciones las recibe
       if (result.effect === "lost" && sim.bet) this.resetPoints();
       if (st.broken || result.effect === "lost") break;
@@ -841,10 +870,10 @@ export class Optimizer {
     if (!last) this.say(`${sim.brokenLabel}: marca el objeto que lo repara o quita la casilla para seguir.`, "warn");
     else if (done === 1) {
       const [label, tone] = sim.states[last.state];
-      this.say(`${last.sure ? "Éxito garantizado" : label}${last.same ? ", pero con una rareza que no mejora: el pergamino la conserva" : last.effect === "bet" ? `: ahora es ${this.lv(st.level)} ${RARE_NAMES[st.level]}` : last.effect === "up" ? `: ahora está a +${st.level}` : last.saved ? (sim.bet ? ": el equipo estaba protegido" : ": el pergamino lo ha evitado") : last.effect === "lost" ? ": el objeto se ha destruido" : last.effect === "down" ? `: baja a +${st.level}` : ""}${last.grade ? ` (rango ${last.grade})` : ""}${last.kept ? ". Los materiales no se han gastado" : ""}.`, tone);
+      this.say(`${last.sure ? "Éxito garantizado" : label}${last.same ? ", pero con una rareza que no mejora: el pergamino la conserva" : last.effect === "bet" ? `: ahora es ${this.lv(st.level)} ${RARE_NAMES[st.level]}` : last.effect === "up" ? `: ahora está a +${st.level}` : last.saved ? (sim.bet ? ": el equipo estaba protegido" : ": el pergamino lo ha evitado") : last.effect === "lost" ? ": el objeto se ha destruido" : last.effect === "down" ? `: baja a +${st.level}` : ""}${last.grade ? ` (rango ${last.grade})` : ""}${last.kept ? ". Los materiales no se han gastado" : ""}${st.fresh ? `. Opción nueva: ${this.fairy.lastText()}` : ""}.`, tone);
     } else {
       const summary = sim.states.map(([label], i) => (counts[i] ? `${label}: ${fmt.format(counts[i])}` : "")).filter(Boolean).join(" · ");
-      this.say(`${fmt.format(done)} tiradas. ${summary}.${last.effect === "lost" ? " El objeto se ha destruido." : ""}`, last.effect === "lost" || st.broken ? "warn" : "ok");
+      this.say(`${fmt.format(done)} tiradas. ${summary}.${last.effect === "lost" ? " El objeto se ha destruido." : ""}${st.fresh ? ` Opciones nuevas: ${st.fresh}.` : ""}`, last.effect === "lost" || st.broken ? "warn" : "ok");
     }
     this.render();
   }
@@ -868,7 +897,7 @@ export class Optimizer {
         el("tbody", {}, rows.map((i) => el("tr", {}, el("th", { text: sim.bet ? this.lv(i) : `+${i + 1}` }), cells(st.stats[i] || sim.states.map(() => 0)))),
           el("tr", { class: "op-sum" }, el("th", { text: "Total" }), cells(totals))))),
       el("div", { class: "row" }, el("span", { class: "grow small", text: `Gastado en la simulación: ${fmt.format(Math.round(total))} de oro en ${fmt.format(st.rolls)} ${st.rolls === 1 ? "tirada" : "tiradas"}${unknown ? " (sin contar lo que no tiene precio)" : ""}${this.discount ? ". Aquí no se descuenta lo que tienes" : ""}` }),
-        el("button", { type: "button", text: "Reiniciar", onclick: () => { Object.assign(st, { stats: {}, spent: {}, got: {}, rolls: 0, level: 0, broken: false, misses: 0 }); this.resetPoints(); this.say(""); this.render(); } })));
+        el("button", { type: "button", text: "Reiniciar", onclick: () => { Object.assign(st, { stats: {}, spent: {}, got: {}, rolls: 0, level: 0, broken: false, misses: 0, enchants: 0 }); this.resetPoints(); this.say(""); this.render(); } })));
   }
 
   // ---- precios: uno por material y servidor, guardado hasta que se cambie a mano o se pida actualizarlo
@@ -1043,6 +1072,7 @@ export class Optimizer {
     this.renderTotals(cost);
     this.renderPity();
     this.renderAverage();
+    if (this.sim.fairy) this.fairy.render();
   }
 
   renderTotals(cost = this.cost()) {
@@ -1145,6 +1175,7 @@ export class Optimizer {
     const list = new Map(this.needs);
     for (const { items } of this.pityRows()) for (const { v, q } of items) if (!this.needs.has(v)) list.set(v, Math.max(q, list.get(v) || 0));
     for (const { list: rows } of this.averageRows()) for (const { item, need } of rows) if (!this.needs.has(item.v)) list.set(item.v, Math.max(Math.ceil(need), list.get(item.v) || 0));
+    for (const [v, q] of this.sim.tools || []) if (!list.has(v)) list.set(v, q);
     return [...list].filter(([v]) => this.marketItem(v));
   }
 
@@ -1260,6 +1291,7 @@ export class Optimizer {
         }
         for (const o of sim.options) add(extras, o.item(index), 1);
       }
+      for (const [v, q] of sim.tools || []) add(extras, v, q);
     }
     // En cada acto, los materiales de sus recetas y después lo que haría falta para una pieza crafteándolos todos.
     const every = new Set(Object.keys(data.recetas).map(Number));

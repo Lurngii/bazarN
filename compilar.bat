@@ -13,6 +13,8 @@ if not exist "%CSC%" set CSC=%WINDIR%\Microsoft.NET\Framework\v4.0.30319\csc.exe
  /resource:actualizar.js,web/actualizar.js ^
  /resource:optimizar.js,web/optimizar.js ^
  /resource:ruleta.js,web/ruleta.js ^
+ /resource:hadas.js,web/hadas.js ^
+ /resource:iconos.js,web/iconos.js ^
  /resource:cambios.js,web/cambios.js ^
  /resource:datos\cambios.txt,web/datos/cambios.txt ^
  /resource:styles.css,web/styles.css ^

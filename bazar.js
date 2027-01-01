@@ -438,12 +438,37 @@ const localReady = fetch("datos/objetos.json")
   .catch((e) => console.warn("Sin datos locales de objetos:", e))
   .finally(() => { local.ready = true; });
 
+// Los iconos se ven primero tal cual y, en cuanto está lista, con su versión ampliada (iconos.js). Se hace una vez cada uno.
+const sharp = new Map(); // número en la lámina -> dirección de la imagen, o los elementos que la esperan
+let sharpener = null;
+function sharpen(span, n, x, y) {
+  if (!globalThis.Worker || !globalThis.OffscreenCanvas) return;
+  const show = (e, url) => { e.style.background = `#111517 url("${url}") center / contain no-repeat`; };
+  const known = sharp.get(n);
+  if (typeof known === "string") { show(span, known); return; }
+  if (known) { known.push(span); return; }
+  sharp.set(n, [span]);
+  if (!sharpener) {
+    sharpener = new Worker("iconos.js", { type: "module" });
+    sharpener.onmessage = ({ data }) => {
+      const url = URL.createObjectURL(data.blob);
+      const waiting = sharp.get(data.n);
+      sharp.set(data.n, url);
+      for (const e of waiting) show(e, url);
+    };
+    sharpener.onerror = (e) => console.warn("Sin iconos mejorados:", e.message);
+  }
+  sharpener.postMessage({ n, x, y, cell: ICON_CELL, url: new URL(ICON_SHEET, location.href).href });
+}
+
 function iconEl(id) {
   const n = local.icons.get(id);
   if (n != null) {
     const x = (n % local.cols) * ICON_CELL;
     const y = Math.floor(n / local.cols) * ICON_CELL;
-    return el("span", { class: "bz-icon", style: `background: #111517 url("${ICON_SHEET}") -${x}px -${y}px no-repeat` });
+    const span = el("span", { class: "bz-icon", style: `background: #111517 url("${ICON_SHEET}") -${x}px -${y}px no-repeat` });
+    sharpen(span, n, x, y);
+    return span;
   }
   if (!local.ready) return el("span", { class: "bz-icon" });
   return el("img", { class: "bz-icon", alt: "", loading: "lazy", src: `${API}/icon/${id}` });

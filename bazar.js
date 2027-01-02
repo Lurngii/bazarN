@@ -214,7 +214,7 @@ function shellOptionsFor(category) {
 }
 
 // ---------------------------------------------------------------- utilidades
-const fmt = new Intl.NumberFormat("es-ES");
+const fmt = new Intl.NumberFormat("es-ES", { useGrouping: "always" }); // si no, en español 3000 sale sin punto
 const byName = new Intl.Collator("es", { numeric: true, sensitivity: "base" });
 // En este ordenador puede estar el .exe detrás (notificaciones y actualizaciones); publicada como web, no.
 const LOCAL_APP = ["localhost", "127.0.0.1"].includes(location.hostname);
@@ -467,16 +467,31 @@ export function iconPlace(id) {
   return n == null ? null : [(n % local.cols) * ICON_CELL, Math.floor(n / local.cols) * ICON_CELL];
 }
 
+// Si la imagen de una caja no se puede cargar, en su lugar va su nombre. Sin nombre, el del botón en el que está, si no lleva ya texto al lado.
+const images = new Map(); // dirección -> promesa de si se ha podido cargar
+function orName(box, url, name = "") {
+  if (!images.has(url)) images.set(url, new Promise((done) => { const image = new Image(); image.onload = () => done(true); image.onerror = () => done(false); image.src = url; }));
+  images.get(url).then((ok) => { if (!ok) nameInstead(box, name); });
+  return box;
+}
+function nameInstead(box, name) {
+  if (box.closest(".mo-face, .mo-card, .mp-row")) return; // ahí el nombre ya está al lado
+  const holder = name ? null : box.closest("button, [title]");
+  const text = name || (holder && !holder.textContent.trim() && !holder.matches(".bz-open-icon") ? holder.getAttribute("aria-label") || holder.title : "");
+  if (text) box.replaceWith(el("span", { class: "no-image", text }));
+}
+
 function iconEl(id) {
   const n = local.icons.get(id);
   if (n != null) {
     const [x, y] = iconPlace(id);
     const span = el("span", { class: "bz-icon", style: `background: #111517 url("${ICON_SHEET}") -${x}px -${y}px no-repeat` });
     sharpen(span, n, x, y);
-    return span;
+    return orName(span, ICON_SHEET);
   }
   if (!local.ready) return el("span", { class: "bz-icon" });
-  return el("img", { class: "bz-icon", alt: "", loading: "lazy", src: `${API}/icon/${id}` });
+  const image = el("img", { class: "bz-icon", alt: "", loading: "lazy", src: `${API}/icon/${id}`, onerror: () => nameInstead(image, "") });
+  return image;
 }
 
 // Los que no están en los datos locales se piden a la API y se guardan para no repetirlos.
@@ -729,6 +744,13 @@ export function matchNames(list, text) {
     .map(([, e]) => e);
 }
 
+// Todos los objetos del juego para matchNames: [{ v, n, key }]. De los que se llaman igual y tienen el mismo icono, solo el primero.
+export function allItems() {
+  const known = new Map();
+  for (const [v, [n, icon]] of Object.entries(local.items)) if (n && !known.has(`${n}|${icon}`)) known.set(`${n}|${icon}`, { v: Number(v), n, key: norm(n) });
+  return [...known.values()];
+}
+
 // Lista de sugerencias bajo un campo de texto, con ratón y teclado. id: el de la lista; find(texto): qué sugerir; row(e): lo que se ve; choose(e): al elegir una.
 // Devuelve { box, open, close }: box es el campo con su lista.
 export function suggestField(input, { id, label, listLabel, find, row, choose }) {
@@ -839,7 +861,7 @@ function matchesSp(item, { category, sp }) {
 
 const matchesLocal = (item, filters) => matchesShells(item, filters) && matchesSp(item, filters);
 
-export { GRADE_COLORS, LOCAL_APP, RARE_COLORS, RARE_NAMES, apiSearch, containedVnum, contentName, nameMatches, dbSetting, el, fillSelect, fmt, gradeIndex, iconEl, itemInfo, loadItems, matchesLocal, shellText, sleep, vnumsOf };
+export { GRADE_COLORS, LOCAL_APP, RARE_COLORS, RARE_NAMES, apiSearch, containedVnum, contentName, nameMatches, dbSetting, el, fillSelect, fmt, gradeIndex, iconEl, itemInfo, loadItems, matchesLocal, orName, shellText, sleep, vnumsOf };
 
 export class BazarView {
   constructor(root, { onStatus } = {}) {

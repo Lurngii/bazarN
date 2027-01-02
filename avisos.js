@@ -577,7 +577,7 @@ export class Alerts {
   show(a) {
     if (this.view.busy) { this.note.textContent = "Espera a que termine la búsqueda en curso."; return; }
     this.view.showItems({ ...a.search, date: a.last }, a.hits, `Coincidencias del aviso «${a.name}», ${ago(a.last)}.`, true);
-    location.hash = "#/"; // la tabla está en la página del bazar
+    this.goTo?.(""); // la tabla está en la página del bazar
     this.dialog.close();
   }
 

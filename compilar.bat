@@ -28,6 +28,14 @@ set META=%WINDIR%\System32\WinMetadata
  /resource:beneficio.js,web/beneficio.js ^
  /resource:horarios.js,web/horarios.js ^
  /resource:ficha.js,web/ficha.js ^
+ /resource:monstruos.js,web/monstruos.js ^
+ /resource:monstruo.js,web/monstruo.js ^
+ /resource:efectos.js,web/efectos.js ^
+ /resource:datos\efectos.json,web/datos/efectos.json ^
+ /resource:datos\efectos.png,web/datos/efectos.png ^
+ /resource:mapas.js,web/mapas.js /resource:planos.js,web/planos.js /resource:experiencia.js,web/experiencia.js /resource:bonosxp.js,web/bonosxp.js /resource:reparto.js,web/reparto.js ^
+ /resource:ts.js,web/ts.js ^
+ /resource:raids.js,web/raids.js ^
  /resource:compartir.js,web/compartir.js ^
  /resource:iconos.js,web/iconos.js ^
  /resource:cambios.js,web/cambios.js ^
@@ -42,8 +50,12 @@ set META=%WINDIR%\System32\WinMetadata
  /resource:datos\objetos.json,web/datos/objetos.json ^
  /resource:datos\iconos.png,web/datos/iconos.png ^
  /resource:datos\perfeccion.png,web/datos/perfeccion.png ^
+ /resource:datos\razas.png,web/datos/razas.png ^
+ /resource:datos\cristales.png,web/datos/cristales.png ^
  /resource:datos\dano.json,web/datos/dano.json ^
  /resource:datos\fichas.json,web/datos/fichas.json ^
+ /resource:datos\monstruos.json,web/datos/monstruos.json  @exe\dibujos.rsp ^
+ /resource:datos\mapas.json,web/datos/mapas.json /resource:datos\ts.json,web/datos/ts.json /resource:datos\raids.json,web/datos/raids.json /resource:datos\drops-mapa.json,web/datos/drops-mapa.json /resource:datos\planos.json,web/datos/planos.json /resource:datos\palancas.png,web/datos/palancas.png @exe\mapas.rsp @exe\planos.rsp ^
  /resource:datos\nosapki.json,web/datos/nosapki.json ^
  /resource:datos\optimizacion.json,web/datos/optimizacion.json ^
  /resource:exe\Version.cs,web/exe/Version.cs ^

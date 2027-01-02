@@ -1,7 +1,7 @@
 // Optimizar: simuladores de mejora y recetas de fabricación, con lo que cuesta cada tirada según NosBazar.
 // Los porcentajes y materiales están en datos/optimizacion.json (origen: nosapki.com; las hadas, las conchas y la apuesta, nostar.fr).
 // El reparto de opciones del equipo de héroe es el de NosCore (GitHub), ajustado con unos 5.000 anuncios reales.
-import { GRADE_COLORS, RARE_COLORS, RARE_NAMES, apiSearch, dbSetting, el, fmt, gradeIndex, iconEl, itemInfo, loadItems, shellText, sleep } from "./bazar.js";
+import { GRADE_COLORS, RARE_COLORS, RARE_NAMES, apiSearch, dbSetting, el, fmt, gradeIndex, iconEl, itemInfo, loadItems, shellText, sleep, orName } from "./bazar.js";
 import { parsePrice } from "./avisos.js";
 import { Wheel } from "./ruleta.js";
 import { EXTRAS, Fairy } from "./hadas.js";
@@ -111,7 +111,7 @@ const SIMS = {
       { id: "guardArmor", for: "normal-a", group: "scroll", label: "Protección de apuestas, equipamiento (3 usos)", item: () => 258, saves: 1, uses: 3, onFail: true },
       { id: "raise", for: "normal", group: "scroll", label: "Aumento de rareza (+1 seguro)", item: () => 259, saves: 1, sure: true, raises: true },
     ],
-    note: "Al acertar sale una rareza al azar, que puede ser menor que la que tenías. Sin protección, un fallo destruye el equipo. Los objetos aleatorios vuelven a sortear las opciones de concha en cada éxito; los estáticos las conservan. Los pergaminos y amuletos benditos o de protección para apostar solo se gastan al fallar, y el coste cuenta los fallos que se esperan de media. El juego no publica los porcentajes: los de Nostar son los que mejor encajan con las apuestas contadas por jugadores.",
+    note: "Al acertar sale una rareza al azar, que puede ser menor que la que tenías. Sin protección, un fallo destruye el equipo. Los objetos aleatorios vuelven a sortear las opciones de concha en cada éxito; los estáticos las conservan. Los pergaminos y amuletos benditos o de protección para apostar solo se gastan al fallar, y el coste cuenta los fallos que se esperan de media. El juego no publica los porcentajes: estos son los que mejor encajan con las apuestas contadas por jugadores.",
   },
   crafteo: { menu: "Crafteo", empty: "Elige qué fabricar", note: "El coste no incluye el equipo del que se parte: se da por hecho que ya lo tienes.", craft: true, noFrostale: true, options: [], states: [] },
 };
@@ -495,8 +495,8 @@ export class Optimizer {
   }
 
   build({ root, wheelRoot, wheelPage, pointsPage, damagePage, profitPage }) {
-    const optimize = this.dropMenu("Optimizar ▾", Object.entries(SIMS).map(([key, sim]) => [key, sim.menu]));
-    const simulate = this.dropMenu("Simulación ▾", [["puntos", "Puntos de SP"], ["dano", "Daño PvE"], ["beneficio", "Beneficio de crafteo"]]);
+    const optimize = this.navGroup("Optimizar", Object.entries(SIMS).map(([key, sim]) => [key, sim.menu]));
+    const simulate = this.navGroup("Simulación", [["puntos", "Puntos de SP"], ["dano", "Daño PvE"], ["beneficio", "Beneficio de crafteo"], ["experiencia", "Experiencia"], ["reparto", "Reparto de loot"]]);
     this.menus = { optimize, simulate };
     const pane = (title, ...children) => {
       const head = el("div", { class: "op-title", text: title });
@@ -559,8 +559,8 @@ export class Optimizer {
       this.listServer,
       el("div", { class: "row" }, this.listFilter, el("button", { type: "button", class: "primary", title: "Busca todos en NosBazar y sustituye los precios que haya", text: "↻ Actualizar todos", onclick: () => this.updatePrices(this.allSellable()) })),
       this.progressBox(), this.listTabs, this.listBody);
-    const materials = el("button", { type: "button", class: "op-open", text: "Materiales y precios", onclick: () => this.pages.go("materiales") });
-    root.append(materials, optimize.wrap, simulate.wrap);
+    this.materialsButton = el("button", { type: "button", text: "Materiales y precios", onclick: () => this.pages.go("materiales") });
+    root.append(optimize.wrap, simulate.wrap);
     this.wheel = new Wheel(this, wheelRoot, wheelPage);
     for (const key of Object.keys(SIMS)) this.pages.add(key, { box: this.page, open: () => this.open(key) });
     this.pages.add("nosrueda", { box: wheelPage, open: () => this.openWheel(), close: () => this.wheel.finish() });
@@ -571,7 +571,7 @@ export class Optimizer {
     this.pages.add("materiales", { box: this.materialsPage, open: () => this.openMaterials() });
     this.profit = new Profit(this, profitPage);
     this.pages.add("beneficio", { box: profitPage, open: () => this.openProfit() });
-    this.pages.link(materials, ["materiales"]);
+    this.pages.link(this.materialsButton, ["materiales"]);
     this.pages.link(this.wheel.button, ["nosrueda"]);
   }
 
@@ -622,20 +622,26 @@ export class Optimizer {
     return true;
   }
 
-  // Un desplegable de la cabecera que lleva a páginas: entries es [página, texto]. Queda marcado cuando se está en una de ellas.
-  dropMenu(text, entries) {
+  // Un apartado de la barra lateral con sus páginas: entries es [página, texto]. Cada uno se abre y se cierra por su cuenta, y se recuerda.
+  navGroup(text, entries) {
+    const saved = `gv.barra.${text}`;
     const toggle = (open) => {
       menu.classList.toggle("hidden", !open);
       button.setAttribute("aria-expanded", String(open));
     };
-    const menu = el("div", { class: "op-menu card hidden", role: "menu" }, entries.map(([key, label]) =>
-      el("button", { type: "button", class: "ghost", role: "menuitem", text: label, onclick: () => { toggle(false); this.pages.go(key); } })));
-    const button = el("button", { type: "button", class: "op-open", "aria-haspopup": "menu", "aria-expanded": "false", text, onclick: () => toggle(menu.classList.contains("hidden")) });
-    const wrap = el("div", { class: "op-menu-wrap" }, button, menu);
-    document.addEventListener("click", (e) => { if (!wrap.contains(e.target)) toggle(false); });
-    wrap.addEventListener("keydown", (e) => { if (e.key === "Escape") { toggle(false); button.focus(); } });
-    this.pages.link(button, entries.map(([key]) => key));
-    return { wrap, button, menu };
+    const menu = el("div", { class: "nav-items", role: "group", "aria-label": text }, entries.map(([key, label]) => {
+      const item = el("button", { type: "button", text: label, onclick: () => this.pages.go(key) });
+      this.pages.link(item, [key]);
+      return item;
+    }));
+    const button = el("button", { type: "button", class: "nav-group", text, onclick: () => {
+      const open = menu.classList.contains("hidden");
+      toggle(open);
+      localStorage.setItem(saved, open ? "1" : "0");
+    } });
+    toggle(localStorage.getItem(saved) === "1");
+    this.pages.link(button, entries.map(([key]) => key)); // cerrado, se marca él
+    return { wrap: el("div", {}, button, menu), button, menu };
   }
 
   get sim() { return SIMS[this.key]; }
@@ -776,7 +782,7 @@ export class Optimizer {
   pointsBox() {
     const { points } = this.st;
     return el("div", { class: "pf-stats" }, PERFECTION_STATS.map(([label], i) => el("div", { class: "pf-stat", title: label },
-      el("span", { class: "pf-icon", role: "img", "aria-label": label, style: `background-position:${i * 100 / (PERFECTION_STATS.length - 1)}% 0` }),
+      orName(el("span", { class: "pf-icon", role: "img", "aria-label": label, style: `background-position:${i * 100 / (PERFECTION_STATS.length - 1)}% 0` }), "datos/perfeccion.png", label),
       el("b", { class: "pf-value", text: `(+${points[i]})` }))));
   }
 

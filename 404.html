@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Mecapoluto</title>
+  <script>
+    // GitHub Pages enseña este archivo cuando se abre una página de la app (/mapas, /hadas), que no es un archivo: se pasa a index.html, que la abre.
+    const [, folder, page] = /^(.*\/)([^/]*)$/.exec(location.pathname);
+    if (page) location.replace(folder + "?p=" + encodeURIComponent(decodeURIComponent(page)));
+  </script>
+</head>
+<body>No existe esta página.</body>
+</html>

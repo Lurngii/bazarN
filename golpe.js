@@ -33,7 +33,8 @@ const BASE_DEFENCE = {
 };
 const NAKED = [10, 11, 10]; // lo que tendría sin ponerse nada: no es de la armadura
 const ARMOUR_STEP = [10, 20, 5];
-const HP_CURVE = [[2, 138], [10, 610], [0, 105], [0, 205], [5, 695], [-3, 263], [-7, 21]];
+// HP de cada raza: lo que cuenta su nivel (nivel · num / den, sumando antes resto, + paso) y el fijo.
+const HP_CURVE = [[1, 1, 0, 2, 105], [2, 1, 0, 9, 405], [3, 2, -1, 0, 105], [1, 1, 0, 0, 205], [6, 5, 4, 4, 605], [4, 5, 1, -3, 305], [1, 1, 0, -7, 105]];
 const HP_TENTHS = [[82, 35], [72, 25], [62, 18], [52, 15], [37, 12], [0, 10]];
 
 const RACES = [
@@ -46,6 +47,8 @@ const RACES = [
   ["Alma de nivel bajo", "Alma de nivel alto", "Espíritu de nivel bajo", "Espíritu de nivel alto"],
   ["Aparato", "Muñeca"],
 ];
+// El lugar que ocupa su icono entre los de todas las razas, o -1 si el juego no tiene: de las almas solo está el primero.
+export const raceIcon = ({ race, type }) => (RACES[race]?.[type] && (race < 6 || (race === 6 && type === 0)) ? RACES.slice(0, race).flat().length + type : -1);
 export const raceName = (mob) => RACES[mob.race]?.[mob.type] || "Otro";
 
 // Bonos que pueden dar las armas y el resto del equipo. how: «attack», % que sube el ataque (los de las conchas);
@@ -224,13 +227,57 @@ export function defenceOf(mob, kind) {
   return { total, armour: Math.max(0, total - (base - NAKED[kind])) };
 }
 
-// Aproximados; 0 si no se saben (unos pocos, como los huevos, no siguen la curva).
+// Ataque de cada raza sin arma, de cerca, de lejos y mágico, con la misma forma que la defensa. Contrastado con las fichas de nosapki.com.
+const BASE_ATTACK = {
+  0: [[1, 1, 0, 11], [1, 1, 0, 6], [1, 1, 0, 1]],
+  1: [[2, 1, 0, 18], [2, 1, 0, 13], [2, 1, 0, 16]],
+  2: [[3, 2, 1, 8], [1, 1, 0, 9], [4, 5, 1, 9]],
+  3: [[1, 1, 0, 9], [1, 1, 0, 9], [1, 1, 0, 9]],
+  4: [[6, 5, 4, 13], [6, 5, 4, 13], [2, 1, 0, 13]],
+  5: [[4, 5, 1, 6], [4, 5, 1, 6], [4, 5, 1, 6]],
+  6: [[1, 1, 0, 2], [1, 1, 0, 9], [3, 2, 1, 28]],
+  8: [[0, 1, 0, 0], [0, 1, 0, 0], [0, 1, 0, 0]],
+};
+
+// Lo que ataca un monstruo de datos/monstruos.json: daño, acierto (o concentración) y crítico en %.
+export function attackOf(mob) {
+  const base = (kind) => { const [num, den, rest, fixed] = (BASE_ATTACK[mob.race] || BASE_ATTACK[0])[kind]; return Math.floor((num * mob.level + rest) / den) + fixed; };
+  const kind = BASE_ATTACK[0][mob.kind] ? mob.kind : 0;
+  const steps = Math.max(0, mob.weapon - 1); // del arma, que no siempre es del nivel del monstruo
+  const own = base(kind);
+  return {
+    min: Math.max(0, 20 + Math.floor((16 * steps) / 5) + own + mob.min),
+    max: Math.max(0, 28 + Math.ceil((24 * steps) / 5) + own + mob.max),
+    aim: Math.max(0, (kind === 2 ? 70 : 20 + 4 * steps + (kind === 1 ? 2 : 1) * base(1)) + mob.aim),
+    crit: Math.max(0, 4 + mob.crit),
+    critDmg: Math.max(0, 70 + mob.critDmg),
+  };
+}
+
+// Contrastados con las fichas de nosapki.com.
 export function hpOf(mob) {
-  if (mob.race === 8) return 7 + mob.hp;
-  const [linear, fixed] = HP_CURVE[mob.race] || [0, 0];
-  const n = mob.level;
-  const curve = Math.floor(0.5 * n * n + (15.5 + linear) * n + fixed);
-  return Math.max(0, Math.floor(curve * HP_TENTHS.find(([from]) => n >= from)[1] / 10) + mob.hp);
+  const times = HP_TENTHS.find(([from]) => mob.level >= from)[1];
+  let curve = 7;
+  if (mob.race !== 8) {
+    const [num, den, rest, step, fixed] = HP_CURVE[mob.race] || HP_CURVE[0];
+    const n = Math.floor((num * mob.level + rest) / den) + step;
+    curve = (n * n + 31 * n) / 2 + fixed;
+  }
+  return Math.max(0, Math.floor((curve * times) / 10) + mob.hp);
+}
+
+// MP y esquiva: contrastados con las mismas fichas. La curva del MP depende de la raza; las de tipo 8 tienen siempre 4.
+const MP_CURVE = { 0: [1, 1, 0, 0, 0], 1: [2, 1, 0, 15, 50], 2: [4, 5, 1, 8, 0], 3: [1, 1, 0, 8, 0], 4: [2, 1, 0, 12, 300], 5: [4, 5, 1, 5, 0], 6: [3, 2, 1, 27, 400] };
+export function mpOf(mob) {
+  if (mob.race === 8) return Math.max(0, 4 + mob.mp);
+  const [num, den, rest, step, fixed] = MP_CURVE[mob.race] || MP_CURVE[0];
+  const n = Math.floor((num * mob.level + rest) / den) + step;
+  return Math.max(0, Math.ceil((n * n + 15 * n) / 4) + 6 + fixed + mob.mp);
+}
+
+export function dodgeOf(mob) {
+  const [num, den, rest, fixed] = (BASE_ATTACK[mob.race] || BASE_ATTACK[0])[1];
+  return 20 + Math.floor((num * mob.level + rest) / den) + fixed + 4 * mob.armour + mob.dodge;
 }
 
 // Lo que da la tarjeta de especialista: puntos totales de ataque, elemento y HP/MP, y perfección de ataque y elemento.

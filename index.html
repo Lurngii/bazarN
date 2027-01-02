@@ -14,18 +14,22 @@
 </head>
 <body>
   <header class="app-head">
+    <button id="navToggle" type="button" class="ghost icon" aria-controls="nav" aria-label="Menú" title="Abrir o cerrar el menú">☰</button>
     <div class="brand"><img src="icons/logo.png" alt=""> <span>Meca<span class="accent">poluto</span></span></div>
     <span id="version" class="muted small"></span>
     <div id="changes"></div>
     <span class="spacer"></span>
-    <button id="home" type="button" class="op-open">Bazar</button>
-    <button id="items" type="button" class="op-open">Objetos</button>
-    <button id="schedule" type="button" class="op-open">Horarios</button>
-    <div id="wheel"></div>
-    <div id="optimizer"></div>
     <div id="updates"></div>
     <div id="alerts"></div>
   </header>
+  <div class="app-body">
+  <nav id="nav" class="app-nav" aria-label="Páginas">
+    <button id="home" type="button">Bazar</button>
+    <div id="wheel"></div>
+    <div id="info"></div>
+    <div id="optimizer"></div>
+  </nav>
+  <div id="navShade" class="nav-shade"></div>
   <main class="app-main">
     <section id="bazarView" class="bazar" aria-label="Bazar de NosTale"></section>
     <section id="optimizerPage" class="op-page card hidden" aria-label="Simulador de optimización"></section>
@@ -33,9 +37,21 @@
     <section id="pointsPage" class="op-page card hidden" aria-label="Puntos de SP"></section>
     <section id="damagePage" class="op-page card hidden" aria-label="Daño PvE"></section>
     <section id="profitPage" class="op-page card hidden" aria-label="Beneficio de crafteo"></section>
+    <section id="xpPage" class="op-page card hidden" aria-label="Experiencia"></section>
+    <section id="lootPage" class="op-page card hidden" aria-label="Reparto de loot"></section>
     <section id="schedulePage" class="op-page card hidden" aria-label="Horarios"></section>
     <section id="itemsPage" class="op-page card hidden" aria-label="Objetos"></section>
+    <section id="monstersPage" class="op-page card hidden" aria-label="Monstruos"></section>
+    <section id="effectsPage" class="op-page card hidden" aria-label="Efectos"></section>
+    <section id="monsterPage" class="op-page card hidden" aria-label="Monstruo"></section>
+    <section id="mapsPage" class="op-page card hidden" aria-label="Mapas"></section>
+    <section id="mapPage" class="op-page card hidden" aria-label="Mapa"></section>
+    <section id="tsListPage" class="op-page card hidden" aria-label="Time-Space"></section>
+    <section id="tsPage" class="op-page card hidden" aria-label="Time-Space"></section>
+    <section id="raidsPage" class="op-page card hidden" aria-label="Raids"></section>
+    <section id="raidPage" class="op-page card hidden" aria-label="Raid"></section>
     <section id="materialsPage" class="op-page card hidden" aria-label="Materiales y precios"></section>
   </main>
+  </div>
 </body>
 </html>

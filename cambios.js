@@ -6,7 +6,7 @@ const SEEN_KEY = "gv.bazar.changes"; // última versión cuyos cambios se han vi
 const BEFORE = "1.1.5"; // la última sin registro
 const NEXT = "próxima"; // lo que aún no se ha publicado; publicar.bat lo cambia por el número
 
-// "# versión" y debajo sus cambios, uno por línea con "- ".
+// "# versión" y debajo un resumen de sus cambios, uno por línea con "- Tema: texto".
 export function parseChanges(text) {
   const list = [];
   for (const line of text.split(/\r?\n/)) {
@@ -61,7 +61,7 @@ export class Changes {
       await this.load();
       this.body.replaceChildren(...this.list.map((v) => el("section", {},
         el("h3", {}, v.version === NEXT ? "Próxima versión" : `Versión ${v.version}`, this.fresh.includes(v) ? el("span", { class: "ch-tag", text: "Nuevo" }) : null),
-        el("ul", {}, v.changes.map((text) => el("li", { text }))))));
+        el("ul", {}, v.changes.map((text) => { const [, about, rest] = text.match(/^([^:.]{1,40}): (.*)$/) || []; return el("li", {}, about ? [el("b", { text: `${about}: ` }), rest] : text); })))));
       localStorage.setItem(SEEN_KEY, this.version);
       this.fresh = [];
       this.button.classList.remove("ch-new");

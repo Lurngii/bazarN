@@ -274,7 +274,7 @@ export class Damage {
     this.found = el("div", { class: "dm-found" });
     this.mobInfo = el("div", { class: "dm-mob" });
     const target = pane("Monstruo", this.search, this.found, this.mobInfo,
-      field("HP (aproximados, se pueden cambiar)", this.number(() => this.st, "hp", 2e9, "HP del monstruo"))).box;
+      field("HP (se pueden cambiar)", this.number(() => this.st, "hp", 2e9, "HP del monstruo"))).box;
 
     this.result = el("div", { class: "dm-result", role: "status" });
     this.outcomeBody = el("tbody");
@@ -284,7 +284,7 @@ export class Damage {
 
     this.undoButton = el("button", { type: "button", class: "ghost hidden", text: "Deshacer", onclick: () => this.undoClear() });
     this.page.replaceChildren(el("div", { class: "av-head" }, el("b", { text: "Daño PvE" }), el("button", { type: "button", title: "Vacía el personaje, el equipo, la SP, los bonos, las capturas y el monstruo", text: "Limpiar todo", onclick: () => this.clearAll() }),
-        el("button", { type: "button", title: "Con el mismo texto que «Compartir configuración» de NosApki", text: "Importar o exportar", onclick: () => this.toggleShare() }), this.undoButton), this.buildShare(),
+        el("button", { type: "button", title: "Guardar o pasar la configuración como texto", text: "Importar o exportar", onclick: () => this.toggleShare() }), this.undoButton), this.buildShare(),
       el("div", { class: "dm-layout" }, el("div", { class: "dm-column" }, me, equipment, this.buildCaptures(), passives, family, auto), el("div", { class: "dm-column dm-side" }, target, result, effects)));
     this.fixedSyncs = this.syncs.length; // los que siguen son de los campos del hueco abierto
     this.fillSkills();
@@ -578,6 +578,13 @@ export class Damage {
     this.refill();
   }
 
+  // Elige un monstruo desde su ficha, esté o no abierta la página.
+  async choose(id) {
+    await this.open();
+    const mob = this.data?.monsters.find((m) => m.id === id);
+    if (mob) this.pick(mob);
+  }
+
   bringPoints(i) {
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(POINTS_KEY)); } catch { /* nada guardado */ }
@@ -609,10 +616,10 @@ export class Damage {
 
   // ---------------------------------------------------------------- compartir
   buildShare() {
-    this.shareText = el("textarea", { rows: "12", spellcheck: "false", "aria-label": "Configuración en el formato de NosApki" });
+    this.shareText = el("textarea", { rows: "12", spellcheck: "false", "aria-label": "Texto de la configuración" });
     this.shareNote = el("div", { class: "small", role: "status" });
     this.shareBox = pane("Importar o exportar",
-      el("div", { class: "small muted", text: "Es el mismo texto que da «Compartir configuración» en la calculadora de daño de NosApki. Cópialo para llevarlo allí, o pega aquí el suyo y pulsa «Usar configuración»." }),
+      el("div", { class: "small muted", text: "Copia este texto para guardar o compartir la configuración, o pega aquí otro y pulsa «Usar configuración»." }),
       this.shareText, this.shareNote,
       el("div", { class: "row" }, el("button", { type: "button", class: "primary", text: "Copiar", onclick: () => this.copyShare() }),
         el("button", { type: "button", text: "Usar configuración", onclick: () => this.importShare() }),
@@ -926,9 +933,10 @@ export class Damage {
     this.skillInfo.textContent = skill ? `${KINDS[skill.kind] || "Según el arma"}, con el arma ${skill.second ? "secundaria" : "principal"}. ${ELEMENTS[skill.element] === "Ninguno" ? "Sin elemento" : `Elemento ${ELEMENTS[skill.element].toLowerCase()}`}. Ataque +${fmt.format(skill.attack)}${skill.element ? `, elemento +${fmt.format(skill.power)}` : ""}. Recarga: ${skill.cooldown.toLocaleString("es-ES")} s.` : "";
     this.mobInfo.replaceChildren(...(mob ? [
       el("b", { text: mob.name }),
-      el("div", { text: `Nivel ${mob.level}${mob.hero ? ` (+${mob.hero} de héroe)` : ""} · ${raceName(mob)}${mob.boss ? " · jefe de mapa" : ""} · ${mob.element ? `elemento ${ELEMENTS[mob.element].toLowerCase()}` : "sin elemento"}` }),
+      el("div", { text: `Nivel ${mob.level}${mob.hero ? ` (+${mob.hero})` : ""} · ${raceName(mob)}${mob.boss ? " · jefe de mapa" : ""} · ${mob.element ? `elemento ${ELEMENTS[mob.element].toLowerCase()}` : "sin elemento"}` }),
       el("div", { text: `Defensa: ${KINDS.map((name, i) => `${name.toLowerCase()} ${fmt.format(defenceOf(mob, i).total)}`).join(" · ")} · armadura +${mob.plus}` }),
       el("div", { text: `Resistencias: ${ELEMENTS.slice(1).map((name, i) => `${name.toLowerCase()} ${mob.resist[i + 1]}`).join(" · ")}` }),
+      ...(this.onOpenMonster ? [el("button", { type: "button", text: "Ver su ficha", onclick: () => this.onOpenMonster(mob.id) })] : []),
     ] : [el("div", { class: "muted", text: "Busca un monstruo para ver el daño que le haces." })]));
 
     const ready = mob && skill;

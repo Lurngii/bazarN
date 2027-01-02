@@ -29,7 +29,7 @@ const list = (words) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} y 
 export function readConfig(text, { data, blank, wear }) {
   let config;
   try { config = JSON.parse(text); } catch { throw new Error("El texto no es un JSON válido. Cópialo entero, de la primera llave a la última."); }
-  if (!config || typeof config !== "object" || !["class", "equipments", "monster_id"].some((key) => key in config)) throw new Error("Eso no es una configuración de la calculadora de daño de NosApki.");
+  if (!config || typeof config !== "object" || !["class", "equipments", "monster_id"].some((key) => key in config)) throw new Error("Eso no es una configuración de la calculadora de daño.");
   const st = blank, notes = [], lost = [];
   st.cls = number(config.class);
   if (config.level) st.level = number(config.level);
@@ -196,6 +196,6 @@ export function writeConfig(st, { data, known, gearOf, spTotals, read }) {
   if (st.chances.length) missing.push("los efectos con probabilidad añadidos a mano");
   if (st.morale) missing.push("la moral");
   if (st.place) missing.push("el sitio donde pegas");
-  if (missing.length) notes.push(`NosApki no tiene ${list(missing)}: no va en el texto.`);
+  if (missing.length) notes.push(`El texto no admite ${list(missing)}: se queda fuera.`);
   return { text: JSON.stringify(config, null, 2), notes };
 }

@@ -88,7 +88,7 @@ export class Wheel {
       el("div", { class: "rl-layout" },
         el("div", { class: "rl-side" }, this.settings.box, this.list.box), this.main, el("div", { class: "rl-side" }, this.won.box)),
       el("div", { class: "rl-bottom" }, this.odds.box, this.prices.box));
-    this.button = el("button", { type: "button", class: "op-open", text: "NosRueda", onclick: () => optimizer.pages.go("nosrueda") });
+    this.button = el("button", { type: "button", text: "NosRueda", onclick: () => optimizer.pages.go("nosrueda") });
     root.append(this.button);
   }
 

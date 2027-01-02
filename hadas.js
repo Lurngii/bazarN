@@ -399,7 +399,7 @@ export class Fairy {
       })]);
     this.table.body.replaceChildren(
       el("div", { class: "op-stats fy-table" }, el("table", {}, el("thead", {}, el("tr", {}, heads.map(([text, color]) => el("th", { style: color ? `color:${color}` : null, text })))), el("tbody", {}, rows))),
-      el("div", { class: "muted small", text: `${enchanting ? "" : "Una opción no se repite en la misma hada. Se supone que las de cada grupo salen con la misma probabilidad: el juego no lo dice. "}Los valores de cada letra son los recogidos por Nostar.` }));
+      el("div", { class: "muted small", text: `${enchanting ? "" : "Una opción no se repite en la misma hada. Se supone que las de cada grupo salen con la misma probabilidad: el juego no lo dice. "}Los valores de cada letra son los recogidos por jugadores.` }));
   }
 
   // Probabilidad de la S que se busca y lo que se gasta en cada encantamiento.
@@ -452,7 +452,7 @@ export class Fairy {
       this.summary,
       el("label", { class: "op-tries" }, "Buscar una S en", this.goal),
       this.averages = el("div", { class: "fy-side" }),
-      el("div", { class: "muted small", text: "El juego no publica estos porcentajes: son los orientativos de Nostar, cámbialos si tienes mejores datos. El pergamino de selección se cuenta además del transductor." }));
+      el("div", { class: "muted small", text: "El juego no publica estos porcentajes: son orientativos, cámbialos si tienes mejores datos. El pergamino de selección se cuenta además del transductor." }));
     this.prices.body.replaceChildren(this.server,
       el("label", { class: "op-check op-frostale", title: "Quita del coste los materiales que ya tienes" }, discount, el("b", { text: "Descontar lo que tengo" })),
       el("div", { class: "op-prices" }, this.rows.map((r) => r.box)), this.progress,

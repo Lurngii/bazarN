@@ -129,16 +129,15 @@ export function dueAlerts(st, from, to, moments = (activity, now) => momentsOf(a
 
 export class Schedule {
   // alerts: los avisos del bazar. De ellos salen el sonido general, las notificaciones y cuál de las ventanas abiertas es la que avisa.
-  constructor(button, page, pages, alerts) {
+  constructor(page, pages, alerts) {
     this.page = page;
+    this.pages = pages;
     this.alerts = alerts;
     this.cache = new Map();
     this.last = Date.now();
     this.read();
     this.build();
-    button.addEventListener("click", () => pages.go("horarios"));
     pages.add("horarios", { box: page, open: () => { this.render(); return true; }, close: () => this.cards.forEach((c) => c.dialog.close()) });
-    pages.link(button, ["horarios"]);
     addEventListener("storage", (e) => { if (e.key === SAVED) { this.read(); this.sync(); } }); // se ha cambiado en otra ventana
     setInterval(() => this.tick(), 1000);
   }
@@ -170,7 +169,7 @@ export class Schedule {
     };
     this.play(due[0].activity);
     this.alerts.system(due.length === 1 ? `⏰ ${due[0].activity.name}` : `⏰ ${due.length} actividades`,
-      due.length === 1 ? `${text(due[0])}.` : due.map((d) => `${d.activity.name}: ${text(d)}`).join("\n"), () => { location.hash = "#/horarios"; });
+      due.length === 1 ? `${text(due[0])}.` : due.map((d) => `${d.activity.name}: ${text(d)}`).join("\n"), () => { this.pages.go("horarios"); });
   }
 
   play(activity) {

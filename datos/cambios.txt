@@ -1,105 +1,70 @@
+# 4.0.0
+- Información: nuevo apartado del menú que reúne «Objetos», «Monstruos», «Efectos», «Mapas», «TS», «Raids» y «Horarios». Están enlazados entre sí: de un monstruo, por ejemplo, se llega a sus mapas, sus drops y sus efectos.
+- Monstruos: buscador con filtros y una ficha completa de cada uno, con sus estadísticas, resistencias, efectos, drops y los sitios en los que aparece.
+- Efectos: todos los del juego, con filtros y una ventana que explica qué hace cada uno y con cuáles está vinculado. Se abre también desde los monstruos y los objetos que los aplican.
+- Mapas: dibujados a partir del juego, con la posición de monstruos, NPC, TS y portales, y lo que cae en cada uno.
+- TS y raids: requisitos, recompensas, recorrido de los TS y planos de los raids con sus palancas, monstruos y jefes.
+- Objetos: la ficha es ahora como la del juego y dice también en qué mapas cae. Añadidos más de 300 que faltaban.
+- Simuladores nuevos: «Experiencia» calcula lo que puedes subir a la hora en los mapas que elijas, según tu clase, tu grupo y el tipo de mapa, con tu ruta dibujada y todos tus bonos de equipo, títulos y efectos. «Reparto de loot» dice qué le toca a cada uno del grupo, guarda un historial y calcula tu bono de oro.
+- Navegación: el menú pasa a una barra lateral que se pliega, y «atrás» vuelve a donde estabas.
+- Correcciones: HP de muchos monstruos en «Daño PvE» y resistencia a las tinieblas de los objetos.
+
 # 3.3.0
-- Ficha de objeto: pulsa el icono o el nombre de un anuncio del bazar y se abre una ventana como la del juego con sus estadísticas, efectos y descripción, qué monstruos lo sueltan y con qué probabilidad, con qué se fabrica y para qué sirve.
-- Nueva página «Objetos», con su botón en la cabecera: busca cualquier objeto del juego por nombre, categoría, clase y nivel, o solo los de héroe, los que se venden en el bazar, los que sueltan los monstruos o los que se fabrican, y abre su ficha.
+- Fichas de objeto: al pulsar un objeto se ven sus estadísticas, efectos y descripción, qué monstruos lo sueltan, con qué se fabrica y para qué sirve.
+- Objetos: nuevo buscador con todos los del juego, con filtros por categoría, clase y nivel.
 
 # 3.2.0
-- Nueva página «Horarios», con su botón en la cabecera: lo próximo de Batalla Instantánea, Asgobas, Arcoíris, Caligor, Amarok, Reino de la Muerte, Reino de los Vivos y los tres miniraids, con cuenta atrás y canales. Amarok y los reinos dicen si están abiertos o cerrados.
-- «Horarios»: con el botón «Alertas» de cada actividad se abre una ventana para marcar las horas a las que quieres un aviso, con cuántos minutos de antelación y con qué sonido. Suenan mientras la app esté abierta.
-- «Horarios»: la casilla «Hay evento» cambia las horas de Batalla Instantánea y Asgobas, que tienen alertas aparte para esos días.
-- «Daño PvE»: las capturas de armas se leen mejor. Ya no se pierden el daño, las conchas ni las runas cuando el lector de Windows confunde letras, y el arma se reconoce aunque no se lea su daño.
-- «Daño PvE»: si abres la app con servir.bat, las capturas avisan de que las fichas solo se leen desde Mecapoluto.exe.
+- Horarios: nueva página con lo próximo de cada actividad, cuenta atrás y canales. Se pueden poner alertas con sonido y antelación, y tiene en cuenta los días de evento.
+- Daño PvE: las capturas de armas se leen mejor.
 
 # 3.1.1
-- «Beneficio de crafteo»: los tipos son ahora botones y puedes elegir varios a la vez. Hay más: bosses y raids, mejora de SP, polvo de concha, ingredientes de cocina, manuales, Torre Celestial y eventos. Un objeto puede estar en más de uno.
-- «Beneficio de crafteo»: los platos de la SP de cocina tienen su propio tipo, «Comida de la SP de cocina», y ya no salen mezclados con el resto de la comida.
+- Beneficio de crafteo: más tipos de objeto, que se eligen con botones y se pueden combinar.
 
 # 3.1.0
-- Nueva página «Beneficio de crafteo» en el menú «Simulación»: una tabla con lo que ganas o pierdes al fabricar y vender pociones, comida, materiales, pergaminos, marcas de raid y otros objetos.
-- En «Beneficio de crafteo», al elegir un crafteo salen el precio de venta y sus materiales: se cambian a mano o con los del bazar y todo se recalcula al momento.
-- «Beneficio de crafteo» resta las tasas del bazar, con o sin medalla, y si un material también se puede fabricar cuenta lo que salga más barato.
-- «Beneficio de crafteo» se puede ordenar por oro, porcentaje, ganancia por unidad, coste, ingresos o nombre, y filtrar por tipo.
-- «Materiales y precios» tiene una sección nueva, «Otros crafteos», con esos objetos.
-- Avisos: cada pestaña puede tener su propio sonido y volumen. Las que no lo tengan usan el general, que se elige en «Todos».
-- «Puntos de SP»: en las estadísticas de SL de las armas puedes escribir el número que quieras. Al lado se indica el máximo del juego.
-- Los campos de número ya no llevan las flechas de subir y bajar, ni cambian con la rueda del ratón.
+- Beneficio de crafteo: nueva página con lo que se gana o se pierde al fabricar y vender, con las tasas del bazar incluidas y los precios a mano o del bazar.
+- Avisos: cada pestaña puede tener su propio sonido y volumen.
+- Puntos de SP: el SL de las armas se puede escribir sin límite, con el máximo del juego al lado.
 
 # 3.0.1
-- Con el evento, en SP, equipo, tatuajes y hadas baja solo lo que dicen los anuncios oficiales: el alma destruida en las SP y el fallo en los demás. Antes bajaban todos los resultados malos a la vez. El éxito no cambia.
-- Los simuladores de «Optimizar» enseñan el porcentaje base y, al lado entre paréntesis, los puntos que gana o pierde con el evento y los objetos elegidos.
-- Debajo de las opciones de cada simulador hay un aviso con cómo se estima el reparto del evento, para que revises el anuncio por si acaso.
-- «Puntos de SP»: la comparación de 2 SP enseña solo las estadísticas que cambian, sin los puntos repartidos, los libres ni el nivel de la tarjeta.
+- Evento: los simuladores de «Optimizar» aplican solo lo que dicen los anuncios oficiales y enseñan cuánto cambia cada porcentaje.
+- Puntos de SP: la comparación enseña solo las estadísticas que cambian.
 
 # 3.0.0
-- Nuevo menú «Simulación» en la cabecera, con «Puntos de SP» y «Daño PvE». «Optimizar» se queda con las mejoras de objetos.
-- Nuevo simulador «Puntos de SP»: nivel y optimización de la tarjeta, reparto de puntos con lo que cuesta subir 1, estadísticas de SL de las dos armas y la lista entera de bonos.
-- «Puntos de SP» tiene en cuenta la perfección: se escribe debajo del reparto, suma en el valor, sale en la comparación y pasa a «Daño PvE» al traer la SP.
-- «Puntos de SP» permite comparar 2 SP: se rellenan una al lado de la otra, y debajo sale una tabla solo con lo que cambia.
-- Nuevo simulador «Daño PvE»: tu personaje, equipo, hada, SP y habilidad contra cualquier monstruo del juego. Da el daño normal, el crítico y los golpes para matarlo.
-- «Daño PvE» calcula también el daño medio, contando cada resultado posible (crítico y efectos que solo saltan a veces) con su probabilidad.
-- «Daño PvE» lee el equipo desde capturas: se suben, arrastran o pegan, y se puede corregir lo leído antes de usarlo. Solo en el programa de Windows.
-- Se puede subir de una vez el equipo completo: las dos armas con sus runas, el hada y la tarjeta SP. Cada captura va a su sitio.
-- «Daño PvE» enseña los bonos ya aplicados: cuántos puntos de la SP son tuyos y cuántos dan las armas y el resto del equipo, y cuánto del hada es de base. No se suman dos veces.
-- «Daño PvE» separa por bloques, cada uno con su color, las conchas, las runas, las opciones del hada y los efectos propios.
-- «Daño PvE» enseña el equipo como la ventana del juego: al pulsar un hueco se elige el objeto y sus bonos se aplican solos, también los de los conjuntos. A mano solo van las conchas, las runas, las opciones del hada y los puntos de la SP.
-- «Daño PvE» tiene un buscador de títulos que sugiere el nombre mientras escribes, con una casilla para decir si sus SL y su hada ya están en los números que has puesto.
-- «Daño PvE» tiene casillas para la orden heroica, la orden disciplinaria y la medalla conmemorativa.
-- «Daño PvE» deja poner en la armadura las runas que dan puntos de SP de defensa y HP/MP, aunque no elijas la armadura, y salen en el desglose.
-- «Daño PvE» pone todos los objetos de una vez con una captura de la ventana de equipo: los reconoce por su icono. Funciona también en la web.
-- En «Daño PvE» la clase sale sola de las armas y la armadura y, si no la aclaran, de la SP. Con una SP común o sin SP se queda la última.
-- «Daño PvE» tiene un botón «Limpiar todo» que lo deja como al principio, con «Deshacer» por si acaso.
-- «Daño PvE» importa y exporta la configuración con el mismo texto que «Compartir configuración» de NosApki.
-- «Daño PvE» tiene las habilidades pasivas y los efectos de familia, que también pasan al importar y exportar.
-- Al subir la captura de un objeto, «Daño PvE» reconoce cuál es y lo pone en su hueco.
-- «Materiales y precios» tiene su propia página en vez de una ventana emergente, con un botón para volver al último simulador.
-- Mejora de perfección: los totales están colocados como en el juego, en dos filas y con sus iconos.
+- Simulación: nuevo menú con «Puntos de SP» y «Daño PvE». «Optimizar» se queda con las mejoras de objetos.
+- Puntos de SP: reparto de puntos con su coste, SL de las armas, perfección, lista de bonos y comparación de 2 SP.
+- Daño PvE: calcula el daño normal, crítico y medio de tu personaje contra cualquier monstruo, con equipo, hada, SP, títulos, pasivas y efectos de familia.
+- Capturas: el equipo se puede poner subiendo capturas del juego, y la configuración se guarda o se comparte como texto.
+- Materiales y precios: tiene su propia página.
 
 # 2.2.0
-- Los simuladores y la NosRueda ya no se abren en una ventana emergente: cada uno tiene su propia página, a pantalla completa.
-- Botón «Bazar» en la cabecera para volver. El botón de la página en la que estás queda marcado.
-- «Atrás» y «adelante» pasan de una página a otra, y al recargar sigues en la misma.
+- Navegación: los simuladores y la NosRueda pasan de ventanas emergentes a páginas propias, con «atrás» y «adelante».
 
 # 2.1.2
-- Corregido el encantamiento de hadas: con un evento alto salían siempre dos S, casi siempre en los niveles +5 y +6. Ahora la probabilidad de sacar una S no cambia aunque ya haya dos A y dos B.
+- Hadas: corregida la probabilidad de sacar una S al encantar con un evento alto.
 
 # 2.1.1
-- La ventana de hadas tiene ahora dos apartados, «Mejorar» y «Encantar», cada uno con sus propios recuadros y precios. Los dos usan la misma hada.
-- En «Encantar» puedes poner las opciones de tu hada, con su letra y su valor, en el nivel en el que salió cada una.
-- En «Mejorar», la selección de hada está encima de la tabla de opciones, con los drones los primeros, y la tabla solo enseña los valores de cada letra.
-- Al cambiar a mano el nivel del hada, las opciones que ya tenía se conservan.
+- Hadas: «Mejorar» y «Encantar» van en apartados separados, y se pueden poner las opciones que ya tiene tu hada.
 
 # 2.1.0
-- Hadas: al mejorar se ve la opción nueva que consigue el hada, con su letra y su valor, y todas las que lleva.
-- Hadas: tabla con las opciones que pueden salir en cada nivel, sus valores y la probabilidad de cada una.
-- Hadas: ya se puede encantar con transductores y ver lo que cuesta de media sacar una S. El juego no publica la probabilidad de cada letra: la que viene puesta es orientativa y se puede cambiar.
-- Hadas: añadidos el bloqueo de efecto, el pergamino de selección, el set de restablecimiento y el martillo.
-- Mejora de conchas: se puede quitar la última mejora con el abrillantador o volver a +0 con el limpiador.
-- Los iconos de toda la app se ven más suaves y definidos. Se nota sobre todo con zoom y en pantallas al 125 % o más.
+- Hadas: se ven las opciones que salen en cada nivel con su probabilidad, y se puede encantar con transductores y calcular lo que cuesta una S.
+- Conchas: se puede quitar la última mejora o volver a +0.
+- Iconos: más suaves y definidos en toda la app.
 
 # 2.0.4
-- Los materiales de crafteo están separados por actos (8, 9 y 10), y puedes actualizar los precios de cada acto con un botón.
-- El equipo del que se parte ya no cuenta en el coste de los crafteos ni sale en la lista de materiales: se da por hecho que ya lo tienes.
-- Quitados los crafteos con marcas de raid, Semillas de Poluto, Fuentes de energía de Mecacoloso y Cabellos y Dimensiolitos de Nezarun. Lo que se hacía con ellos cuenta solo como material que se compra.
-- El botón «Girar» de la NosRueda ya no pierde su dibujo al pasar el ratón o pulsarlo, y ahora se hunde al pulsarlo.
-- Los objetos de la NosRueda se ven más suaves, sin bordes dentados.
+- Materiales: separados por actos, con un botón para actualizar los precios de cada uno.
+- Crafteos: el equipo del que se parte ya no cuenta en el coste, y lo que se hacía con marcas de raid y materiales parecidos cuenta como material que se compra.
+- NosRueda: arreglos en el botón «Girar» y en los iconos.
 
 # 2.0.3
-- En el simulador de apuestas ya no sale dos veces la misma opción de concha, ni con la misma letra ni con otra.
+- Apuestas: ya no sale dos veces la misma opción de concha.
 
 # 2.0.2
-- En la NosRueda puedes poner cuánto oro vale 1 ND para ver lo que ganas o pierdes, tanto en tus giros como de media.
-- Los títulos de la NosRueda llevan su nombre debajo del icono.
-- Los NosDollars aparecen ahora como ND en lugar de NT.
-- Corregidos los iconos de la NosRueda, que no se veían bien en la rueda, el inventario y las listas de premios.
+- NosRueda: se puede poner cuánto oro vale 1 ND para ver lo que ganas o pierdes. Corregidos sus iconos.
 
 # 2.0.1
-- La NosRueda ya no está en el menú «Optimizar»: tiene su propio botón y su propia ventana.
-- Rueda nueva, más parecida a la del juego. Una luz salta de casilla en casilla y va frenando hasta pararse en el premio.
-- Los premios de la NosRueda se guardan en un inventario con iconos y cantidades. Los especiales llevan el borde dorado.
-- Sonido opcional en las tiradas. Viene apagado y se activa en los ajustes de la NosRueda.
+- NosRueda: tiene su propio botón, una rueda más parecida a la del juego, inventario de premios y sonido opcional.
 
 # 2.0.0
-- La app pasa a llamarse Mecapoluto y estrena icono, una mezcla de Mecacoloso y Poluto. Tus avisos, filtros y precios guardados se conservan.
-- Nuevo simulador de la NosRueda en el menú de optimización: la rueda gira de verdad y usa los premios y porcentajes del nivel 1 del juego.
-- En la NosRueda puedes girar una vez, varias o hasta que salga el premio que elijas, con los eventos de doble y triple premio y los descuentos.
-- La NosRueda también cuenta los NosTaler gastados, los giros que cuesta de media cada premio especial y el valor en oro de lo que consigues.
-- Botón «Changelog» con los cambios de cada versión. Lleva un punto rojo cuando hay algo que no has visto.
+- Mecapoluto: la app estrena nombre e icono, y conserva tus avisos, filtros y precios.
+- NosRueda: nuevo simulador con los premios y porcentajes del juego, eventos y descuentos.
+- Changelog: nuevo botón con los cambios de cada versión.

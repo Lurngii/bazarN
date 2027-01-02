@@ -1,6 +1,6 @@
 // Simulador de puntos de la tarjeta de especialista: reparto, estadísticas de SL de las armas y bonos.
 // Las tablas son las de nosapki.com (simulators/specialists_points), resumidas por tramos.
-import { el, fmt } from "./bazar.js";
+import { el, fmt, orName } from "./bazar.js";
 
 const MAX_POINTS = 120;
 const MAX_JOB = 99;
@@ -136,7 +136,7 @@ export const pane = (title, ...children) => {
 };
 export const heads = (...names) => el("tr", {}, names.map((text) => el("th", { scope: "col", text })));
 const cell = (...children) => el("td", {}, ...children);
-const icon = (i) => el("span", { class: "pf-icon sl-icon", role: "img", "aria-label": STATS[i].name, style: `background-position:${i * 100 / 7}% 0` });
+const icon = (i, name = STATS[i].name) => orName(el("span", { class: "pf-icon sl-icon", role: "img", "aria-label": STATS[i].name, style: `background-position:${i * 100 / 7}% 0` }), "datos/perfeccion.png", name);
 
 // Todo lo que se rellena de una SP: tarjeta, reparto y armas. Avisa con changed() cada vez que cambia algo.
 class SpEditor {
@@ -152,7 +152,7 @@ class SpEditor {
       out.minus = el("button", { type: "button", "aria-label": `${name}: quitar 1 punto de ${stat.name}`, text: "−", onclick: () => this.step(i, -1) });
       out.plus = el("button", { type: "button", "aria-label": `${name}: poner 1 punto en ${stat.name}`, text: "+", onclick: () => this.step(i, 1) });
       out.row = el("tr", {},
-        el("th", { scope: "row" }, el("span", { class: "sl-name" }, icon(i), el("span", { text: stat.name }))),
+        el("th", { scope: "row" }, el("span", { class: "sl-name" }, icon(i, ""), el("span", { text: stat.name }))),
         cell(el("span", { class: "sl-step" }, out.minus, this.input("points", i, MAX_POINTS, `Puntos de ${stat.name}`), out.plus)),
         cell(out.cost), cell(out.spent), cell(out.shells), cell(out.total), cell(out.value));
       return out;

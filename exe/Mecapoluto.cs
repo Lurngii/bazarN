@@ -43,6 +43,7 @@ static class Program
         { ".json", "application/json; charset=utf-8" },
         { ".webmanifest", "application/manifest+json; charset=utf-8" },
         { ".png", "image/png" },
+        { ".jpg", "image/jpeg" },
         { ".txt", "text/plain; charset=utf-8" },
     };
 
@@ -249,7 +250,7 @@ static class Program
                 context.Response.Close();
                 return;
             }
-            if (path == "") path = "index.html";
+            if (path.IndexOf('.') < 0 && path.IndexOf('/') < 0) path = "index.html"; // también las páginas de la app (/mapas, /hadas), que no son archivos
             using (Stream file = Assembly.GetExecutingAssembly().GetManifestResourceStream("web/" + path))
             {
                 if (file == null) context.Response.StatusCode = 404;
